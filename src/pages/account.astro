@@ -219,7 +219,7 @@ import Icon from '../components/Icon.astro';
         try{
           const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
           const d=await r.json();
-          if(d.ok){ await loadMe(); } else { showMsg(form, d.error || 'Something went wrong.'); }
+          if(d.ok){ if(d.redirect){ location.href=d.redirect; return; } await loadMe(); } else { showMsg(form, d.error || 'Something went wrong.'); }
         }catch{ showMsg(form,'Could not reach the server. Please try again.'); }
         btn.disabled=false;
       }
