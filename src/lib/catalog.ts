@@ -114,6 +114,19 @@ export function getRelatedProducts(product: Product, limit = 4): Product[] {
 export function effectivePrice(p: Product): number {
   return p.sale_price ?? p.price;
 }
+/* Price for the actually-chosen size/variant, looked up from the product's own
+   variations (never trust a client-supplied price). Falls back to the base
+   price for simple products or if the variant can't be matched. */
+export function variantPrice(p: Product, variant?: string | null): number {
+  if (p.type === 'variable' && variant && Array.isArray(p.variations)) {
+    const key = String(variant).trim().toLowerCase();
+    const v = p.variations.find(
+      (x) => (x.label || '').trim().toLowerCase() === key || (x.slug || '').trim().toLowerCase() === key,
+    );
+    if (v) return v.sale_price ?? v.price;
+  }
+  return effectivePrice(p);
+}
 export function isOnSale(p: Product): boolean {
   return p.sale_price != null && p.sale_price < p.price;
 }

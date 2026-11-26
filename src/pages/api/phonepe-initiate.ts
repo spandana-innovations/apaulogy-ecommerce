@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { phonepeConfig, phonepeToken } from '../../lib/payments';
 import { createPendingOrder } from '../../lib/db';
-import { getProduct, effectivePrice } from '../../lib/catalog';
+import { getProduct, variantPrice } from '../../lib/catalog';
 import { activeDiscounts, getCoupon, computeDiscount } from '../../lib/discounts';
 import { cartWeight, getRates, shippingFor } from '../../lib/shipping';
 export const prerender = false;
@@ -25,7 +25,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
     const p = getProduct(it.slug);
     if (!p) return json({ error: `Item not found: ${it.slug}` }, 400);
     const qty = Math.max(1, Math.min(99, Math.floor(Number(it.quantity ?? it.qty) || 1)));
-    const unit = effectivePrice(p);
+    const unit = variantPrice(p, it.variant);
     subtotal += unit * qty;
     lines.push({ slug: p.slug, name: p.name, variant: it.variant, quantity: qty, price: unit });
   }
