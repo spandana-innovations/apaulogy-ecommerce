@@ -56,6 +56,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
   for (const it of rawItems) {
     const p = getProduct(it.slug);
     if (!p) return json({ error: `Item not found: ${it.slug}` }, 400);
+    if (p.stock_status === 'outofstock') return json({ error: `Sorry, "${p.name}" is sold out and has been removed — please update your cart.` }, 409);
     const qty = Math.max(1, Math.min(99, Math.floor(Number(it.qty) || 1)));
     const unit = variantPrice(p, it.variant);
     subtotal += unit * qty;

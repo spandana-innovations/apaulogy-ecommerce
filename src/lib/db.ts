@@ -38,17 +38,21 @@ export interface CreateOrderInput {
 }
 
 function orderNumber(): string {
-  // Human-friendly, time-based reference. Uniqueness backstopped by DB.
+  // Human-friendly time part + a short random suffix. The suffix prevents
+  // same-second collisions and the ~11.5-day wrap-around of the 6-digit time
+  // part from re-using a number — order_number is UNIQUE, so a clash would
+  // otherwise make the order insert fail AFTER the customer has paid.
   const n = Math.floor(Date.now() / 1000) % 1000000;
-  return `APG-${n}`;
+  const rand = Math.random().toString(36).slice(2, 4).toUpperCase();
+  return `APG-${n}-${rand}`;
 }
 
 export async function createPendingOrder(
   db: D1Database,
   input: CreateOrderInput,
 ): Promise<{ id: number; orderNumber: string }> {
-  const number = orderNumber();
-  const res = await db
+  const notes = [input.payment_method ? `payment_method:${input.payment_method}` : '', input.delivery_method ? `delivery:${input.delivery_method}` : ''].filter(Boolean).join(' ') || null;
+  const insertOrder = (num: string) => db
     .prepare(
       `INSERT INTO orders
         (order_number, email, phone, status, currency, subtotal, shipping, total,
@@ -56,7 +60,7 @@ export async function createPendingOrder(
        VALUES (?, ?, ?, 'pending', 'INR', ?, ?, ?, ?, ?, ?, ?, ?, 'web')`,
     )
     .bind(
-      number,
+      num,
       input.email,
       input.phone ?? null,
       input.subtotal,
@@ -66,9 +70,17 @@ export async function createPendingOrder(
       input.shipping_address ? JSON.stringify(input.shipping_address) : null,
       input.razorpay_order_id ?? null,
       input.phonepe_order_id ?? null,
-      [input.payment_method ? `payment_method:${input.payment_method}` : '', input.delivery_method ? `delivery:${input.delivery_method}` : ''].filter(Boolean).join(' ') || null,
+      notes,
     )
     .run();
+
+  // Retry on the (rare) UNIQUE(order_number) clash with a fresh number.
+  let number = orderNumber();
+  let res: any;
+  for (let attempt = 0; ; attempt++) {
+    try { res = await insertOrder(number); break; }
+    catch (e) { if (attempt >= 5) throw e; number = orderNumber(); }
+  }
 
   const orderId = Number(res.meta.last_row_id);
 

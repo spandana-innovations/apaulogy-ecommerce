@@ -70,7 +70,7 @@ function shell(site, title, kicker, body) {
 function itemsTable(items) {
   if (!items?.length) return '';
   const rows = items.map((it) => `<tr>
-    <td style="padding:15px 0;border-bottom:1px solid #e3e3e3;font-family:Georgia,serif;font-size:16px;color:#000000">${it.name}${it.quantity > 1 ? `<span style="color:#767676;font-size:13px"> &times; ${it.quantity}</span>` : ''}</td>
+    <td style="padding:15px 0;border-bottom:1px solid #e3e3e3;font-family:Georgia,serif;font-size:16px;color:#000000">${it.name}${it.quantity > 1 ? `<span style="color:#767676;font-size:13px"> &times; ${it.quantity}</span>` : ''}${it.variant ? `<br/><span style="font-family:'EB Garamond',Georgia,serif;color:#767676;font-size:13px">${it.variant}</span>` : ''}</td>
     <td style="padding:15px 0;border-bottom:1px solid #e3e3e3;text-align:right;font-family:Georgia,serif;font-size:15px;color:#000000;white-space:nowrap">${rupees(it.price * it.quantity)}</td>
   </tr>`).join('');
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>`;
