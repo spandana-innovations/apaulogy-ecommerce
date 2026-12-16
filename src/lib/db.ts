@@ -135,15 +135,11 @@ export async function markPhonePePaid(db: D1Database, phonepeOrderId: string, st
 }
 
 /**
- * Atomically claim ONE redemption of a limited-use coupon/voucher.
- *
- * The check ("is a use still available?") and the increment happen in a SINGLE
- * UPDATE statement, which SQLite/Turso executes atomically under a write lock.
- * Two simultaneous checkouts therefore can never both succeed: exactly one gets
- * meta.changes === 1, the other gets 0. This is the one-time-use guarantee —
- * never check `uses` first and increment later.
- *
- * Returns true only if a redemption was available and is now taken.
+ * Mark a voucher/coupon used, once. The "is a use still available?" check and
+ * the increment are a SINGLE atomic UPDATE, so `uses` can never exceed
+ * `max_uses` even if two requests land together — that's the one-time-use
+ * guarantee (never check `uses` first and increment later). Called when an
+ * order completes. Returns true if this call recorded the redemption.
  */
 export async function redeemCoupon(db: D1Database, code?: string | null): Promise<boolean> {
   if (!db || !code) return false;
@@ -161,17 +157,8 @@ export async function redeemCoupon(db: D1Database, code?: string | null): Promis
   } catch (e) { console.error('redeemCoupon failed', e); return false; }
 }
 
-/** Return a previously-claimed redemption (payment failed/abandoned). No-op for
- *  unlimited coupons (max_uses=0), so it's always safe to call with any code. */
-export async function releaseCoupon(db: D1Database, code?: string | null): Promise<void> {
-  if (!db || !code) return;
-  try {
-    await db.prepare(`UPDATE coupons SET uses = MAX(0, COALESCE(uses,0) - 1) WHERE code = ? AND max_uses > 0`).bind(String(code).toUpperCase()).run();
-  } catch (e) { console.error('releaseCoupon failed', e); }
-}
-
 /** Non-atomic increment, retained only for the (unused) Razorpay path. The live
- *  PhonePe flow uses redeemCoupon()/releaseCoupon() for one-time-use safety. */
+ *  PhonePe flow uses redeemCoupon() for one-time-use safety. */
 export async function markCouponUsed(db: D1Database, code?: string | null): Promise<void> {
   if (!db || !code) return;
   try {
