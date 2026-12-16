@@ -115,6 +115,7 @@ function adminOrderAlert(site: string, o: any) {
     <table style="width:100%;border-collapse:collapse;margin:0 0 20px;font-size:14px">
       ${hasSub ? `<tr><td style="padding:3px 0;color:#666">Subtotal</td><td style="padding:3px 0;text-align:right">${rupees(o.subtotal || 0)}</td></tr>` : ''}
       ${hasSub ? `<tr><td style="padding:3px 0;color:#666">Shipping</td><td style="padding:3px 0;text-align:right">${o.shipping ? rupees(o.shipping) : 'Free'}</td></tr>` : ''}
+      ${o.discount ? `<tr><td style="padding:3px 0;color:#666">Discount${o.coupon ? ` (${esc(o.coupon)})` : ''}</td><td style="padding:3px 0;text-align:right">– ${rupees(o.discount)}</td></tr>` : ''}
       <tr><td style="padding:8px 0 0;font-weight:bold;border-top:2px solid #111">Total</td><td style="padding:8px 0 0;text-align:right;font-weight:bold;border-top:2px solid #111">${rupees(o.total || 0)}</td></tr>
     </table>
     ${addr ? `<h3 style="font-family:Georgia,serif;font-size:15px;margin:0 0 6px">Shipping address</h3>

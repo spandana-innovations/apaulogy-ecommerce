@@ -1,12 +1,13 @@
 import type { APIRoute } from 'astro';
 import { getProduct, variantPrice } from '../../lib/catalog';
 import { createRazorpayOrder } from '../../lib/razorpay';
-import { createPendingOrder, type CartLine } from '../../lib/db';
-import { activeDiscounts, getCoupon, computeDiscount } from '../../lib/discounts';
+import { createPendingOrder, markCouponUsed, type CartLine } from '../../lib/db';
+import { activeDiscounts, getCoupon, computeDiscount, voucherDeduction } from '../../lib/discounts';
 import { cartWeight, getRates, shippingFor } from '../../lib/shipping';
 import { getSiteMode } from '../../lib/admin-data';
 import { razorpayKeys } from '../../lib/payments';
 import { verifySession, readCookie, ADMIN_COOKIE } from '../../lib/admin-auth';
+import { notify } from '../../lib/notify';
 
 export const prerender = false;
 
@@ -78,7 +79,14 @@ export const POST: APIRoute = async ({ request, locals }) => {
   const rates = await getRates(env, zone);
   // Shipping is always charged from the rate table — no free shipping, no Porter.
   const shipping = shippingFor(weight, rates);
-  const total = Math.max(0, subtotal - discount) + shipping;
+  // A gift voucher (kind='voucher') applies against the WHOLE order — subtotal
+  // after discounts PLUS shipping — capped at what's payable. A normal coupon's
+  // reduction is already baked into `discount`.
+  const grossTotal = Math.max(0, subtotal - discount) + shipping;
+  const voucher = voucherDeduction(coupon, grossTotal);
+  const total = grossTotal - voucher;
+  const couponCode = coupon ? String(coupon.code).toUpperCase() : null;
+  const discountTotal = Math.min(subtotal + shipping, discount + voucher); // money taken off, for the order record
 
   const address = {
     name: customer.name,
@@ -91,6 +99,33 @@ export const POST: APIRoute = async ({ request, locals }) => {
     postcode: customer.postcode,
     country: customer.country || 'India',
   };
+
+  // ---- Fully covered by a gift voucher — place the order with NO gateway payment.
+  if (total <= 0 && voucher > 0) {
+    if (!env.DB) return json({ error: 'Voucher orders are temporarily unavailable. Please try again later.' }, 503);
+    try {
+      const rec = await createPendingOrder(env.DB, {
+        email: customer.email, phone: customer.phone, items: lines,
+        subtotal, shipping, discount: discountTotal, total: 0, coupon: couponCode,
+        billing: address, shipping_address: address,
+        delivery_method: deliveryMethod, payment_method: 'voucher', status: 'processing',
+      });
+      await markCouponUsed(env.DB, couponCode);
+      try {
+        await notify(env, 'order_confirmation', {
+          order_number: rec.orderNumber, email: customer.email, phone: customer.phone,
+          name: customer.name, billing: address, items: lines,
+          subtotal, shipping, discount: discountTotal, total: 0, coupon: couponCode,
+          payment_method: 'Gift voucher',
+        });
+      } catch (e) { console.error('voucher notify failed', e); }
+      return json({ free: true, paid: true, amount: 0, order_number: rec.orderNumber,
+        redirect: `/order-confirmed/?ref=${encodeURIComponent(rec.orderNumber)}` });
+    } catch (err) {
+      console.error('voucher order failed', err);
+      return json({ error: 'Could not place your order. Please try again.' }, 500);
+    }
+  }
 
 
   // ---- Online payment via Razorpay. ----------------------------------------
@@ -118,6 +153,8 @@ export const POST: APIRoute = async ({ request, locals }) => {
           items: lines,
           subtotal,
           shipping,
+          discount: discountTotal,
+          coupon: couponCode,
           delivery_method: deliveryMethod,
           total,
           billing: address,

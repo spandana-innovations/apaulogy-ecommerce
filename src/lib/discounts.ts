@@ -16,11 +16,26 @@ export async function getCoupon(env: Env, code: string) {
   if (!env?.DB || !code) return null;
   try {
     const r = await env.DB.prepare(
-      `SELECT code,kind,value,min_order,active,ends,product_slug FROM coupons WHERE code=? AND active=1`).bind(code.toUpperCase()).first();
+      `SELECT code,kind,value,min_order,active,uses,max_uses,ends,product_slug FROM coupons WHERE code=? AND active=1`).bind(code.toUpperCase()).first();
     if (!r) return null;
     if (r.ends && new Date(r.ends) < new Date()) return null;
+    // One-time / limited use: max_uses>0 caps redemptions (gift vouchers use max_uses=1).
+    if (r.max_uses && Number(r.uses || 0) >= Number(r.max_uses)) return null;
     return r;
   } catch { return null; }
+}
+
+/**
+ * Gift-voucher redemption, in paise, capped at the amount actually payable.
+ * A voucher (kind='voucher') is a fixed rupee value that applies against the
+ * WHOLE order — subtotal plus shipping — unlike a 'fixed' coupon, which only
+ * reduces the subtotal. `value` is stored in whole rupees, like a fixed coupon.
+ * Any unused balance is forfeited (one-time use).
+ */
+export function voucherDeduction(coupon: any | null, payablePaise: number): number {
+  if (!coupon || coupon.kind !== 'voucher') return 0;
+  const value = Math.max(0, Math.round(Number(coupon.value || 0)) * 100); // rupees -> paise
+  return Math.min(value, Math.max(0, Math.round(payablePaise)));
 }
 
 /** Apply product/category/all discounts + optional coupon. Returns paise amounts. */

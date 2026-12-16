@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { phonepeConfig, phonepeToken } from '../../lib/payments';
-import { markPhonePePaid } from '../../lib/db';
+import { markPhonePePaid, markCouponUsed } from '../../lib/db';
 import { notify } from '../../lib/notify';
 export const prerender = false;
 
@@ -20,8 +20,17 @@ async function handle(request: Request, env: any) {
     const d: any = await r.json();
     const state = d?.state || d?.payload?.state;
     if (r.ok && state === 'COMPLETED') {
-      try { if (env.DB) await markPhonePePaid(env.DB, merchantOrderId, 'processing'); } catch {}
-      try { if (env.DB) { const o: any = await env.DB.prepare(`SELECT * FROM orders WHERE phonepe_order_id=?`).bind(merchantOrderId).first(); if (o) { const bill=o.billing_json?JSON.parse(o.billing_json):{}; const items=((await env.DB.prepare(`SELECT name,variant,price,quantity FROM order_items WHERE order_number=?`).bind(o.order_number).all()).results)||[]; await notify(env,'order_confirmation',{order_number:o.order_number,email:o.email,phone:o.phone,name:bill.name,billing:bill,items,subtotal:o.subtotal,shipping:o.shipping,total:o.total,payment_method:'PhonePe'}); } } } catch {}
+      // Run side-effects (voucher use + email) only when this call transitions the
+      // order out of 'pending' — the callback can be hit more than once.
+      try {
+        if (env.DB) {
+          const transitioned = await markPhonePePaid(env.DB, merchantOrderId, 'processing');
+          if (transitioned) {
+            const o: any = await env.DB.prepare(`SELECT * FROM orders WHERE phonepe_order_id=?`).bind(merchantOrderId).first();
+            if (o) { if (o.coupon) await markCouponUsed(env.DB, o.coupon); const bill=o.billing_json?JSON.parse(o.billing_json):{}; const items=((await env.DB.prepare(`SELECT name,variant,price,quantity FROM order_items WHERE order_number=?`).bind(o.order_number).all()).results)||[]; await notify(env,'order_confirmation',{order_number:o.order_number,email:o.email,phone:o.phone,name:bill.name,billing:bill,items,subtotal:o.subtotal,shipping:o.shipping,discount:o.discount,total:o.total,coupon:o.coupon,payment_method:'PhonePe'}); }
+          }
+        }
+      } catch (e) { console.error('phonepe notify failed', e); }
       return Response.redirect(`${origin}/order-confirmed/?ref=${encodeURIComponent(merchantOrderId)}&via=phonepe`, 302);
     }
     if (state === 'PENDING') {

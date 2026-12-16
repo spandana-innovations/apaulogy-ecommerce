@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { verifyWebhookSignature } from '../../lib/razorpay';
-import { markOrderPaid, recordEventOnce } from '../../lib/db';
+import { markOrderPaid, markCouponUsed, recordEventOnce } from '../../lib/db';
 import { notify } from '../../lib/notify';
 
 export const prerender = false;
@@ -41,11 +41,16 @@ export const POST: APIRoute = async ({ request, locals }) => {
     const razorpayPaymentId = payment?.id;
 
     if ((event.event === 'payment.captured' || event.event === 'order.paid') && razorpayOrderId) {
-      await markOrderPaid(env.DB, razorpayOrderId, razorpayPaymentId || '');
-      try {
-        const o: any = await env.DB.prepare(`SELECT * FROM orders WHERE razorpay_order_id=?`).bind(razorpayOrderId).first();
-        if (o) { const bill = o.billing_json ? JSON.parse(o.billing_json) : {}; const items = ((await env.DB.prepare(`SELECT name,variant,price,quantity FROM order_items WHERE order_number=?`).bind(o.order_number).all()).results)||[]; await notify(env, 'order_confirmation', { order_number:o.order_number, email:o.email, phone:o.phone, name:bill.name, billing:bill, items, subtotal:o.subtotal, shipping:o.shipping, total:o.total, payment_method:'Razorpay' }); }
-      } catch (e) { console.error('notify failed', e); }
+      // Only run side-effects (voucher use + email) once, when this call is the
+      // one that actually transitions the order out of 'pending'. Razorpay sends
+      // both payment.captured and order.paid, each with its own event id.
+      const transitioned = await markOrderPaid(env.DB, razorpayOrderId, razorpayPaymentId || '');
+      if (transitioned) {
+        try {
+          const o: any = await env.DB.prepare(`SELECT * FROM orders WHERE razorpay_order_id=?`).bind(razorpayOrderId).first();
+          if (o) { if (o.coupon) await markCouponUsed(env.DB, o.coupon); const bill = o.billing_json ? JSON.parse(o.billing_json) : {}; const items = ((await env.DB.prepare(`SELECT name,variant,price,quantity FROM order_items WHERE order_number=?`).bind(o.order_number).all()).results)||[]; await notify(env, 'order_confirmation', { order_number:o.order_number, email:o.email, phone:o.phone, name:bill.name, billing:bill, items, subtotal:o.subtotal, shipping:o.shipping, discount:o.discount, total:o.total, coupon:o.coupon, payment_method:'Razorpay' }); }
+        } catch (e) { console.error('notify failed', e); }
+      }
     } else if (event.event === 'payment.failed' && razorpayOrderId) {
       await env.DB.prepare(
         `UPDATE orders SET status='failed', updated_at=datetime('now')

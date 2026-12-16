@@ -74,6 +74,7 @@ import Icon from '../components/Icon.astro';
           <div class="flex justify-between"><dt>Subtotal</dt><dd id="co-subtotal">—</dd></div>
           <div class="flex justify-between" id="co-discount-row" hidden><dt>Discount</dt><dd id="co-discount">—</dd></div>
           <div class="flex justify-between"><dt>Shipping</dt><dd id="co-shipping">—</dd></div>
+          <div class="flex justify-between" id="co-voucher-row" hidden><dt>Gift voucher</dt><dd id="co-voucher">—</dd></div>
         </dl>
         <!-- #1 GST invoice option, right by the totals -->
         <label class="flex items-start gap-2.5 mt-3 pt-3 border-t border-[var(--color-line)] cursor-pointer" style="font-family:var(--font-sans)">
@@ -126,7 +127,7 @@ import Icon from '../components/Icon.astro';
       return ok;
     }
 
-    let discount = 0; let coupon = '';
+    let discount = 0; let coupon = ''; let voucherVal = 0; // voucherVal in whole rupees
 
     async function initCheckout(){
       const Cart=(window as any).Cart; if(!Cart) return;
@@ -149,14 +150,20 @@ import Icon from '../components/Icon.astro';
       }
       function recalc(){
         const subtotal=Cart.subtotal();
-        const total=Math.max(0, subtotal-discount)+shipping;
+        // A gift voucher applies against the whole order (after any discount + shipping).
+        const gross=Math.max(0, subtotal-discount)+shipping;
+        const voucher=voucherVal>0 ? Math.min(voucherVal*100, gross) : 0;
+        const total=gross-voucher;
         document.getElementById('co-items')!.innerHTML=items.map((it:any)=>`<li class="flex justify-between gap-3"><span>${it.name}${it.variant?` <span class="text-[var(--color-muted)]">(${it.variant})</span>`:''} × ${it.qty}</span><span>${inr(it.price*it.qty)}</span></li>`).join('');
         document.getElementById('co-subtotal')!.textContent=inr(subtotal);
         const dRow=document.getElementById('co-discount-row')!;
         if(discount>0){ dRow.hidden=false; document.getElementById('co-discount')!.textContent='– '+inr(discount); } else dRow.hidden=true;
         document.getElementById('co-shipping')!.textContent=inr(shipping);
+        const vRow=document.getElementById('co-voucher-row')!;
+        if(voucher>0){ vRow.hidden=false; document.getElementById('co-voucher')!.textContent='– '+inr(voucher); } else vRow.hidden=true;
         document.getElementById('co-total')!.textContent=inr(total);
-        return { subtotal, shipping, total };
+        const payLbl=document.getElementById('co-pay-label'); if(payLbl) payLbl.textContent = total<=0 ? 'Place order' : 'Pay securely';
+        return { subtotal, shipping, total, voucher };
       }
       form.querySelector('[name=postcode]')?.addEventListener('input', async()=>{ await quoteShipping(); totals=recalc(); });
       await quoteShipping(); let totals=recalc();
@@ -219,9 +226,10 @@ import Icon from '../components/Icon.astro';
           if(d.ok && d.coupon){
             coupon=code;
             const sub=Cart.subtotal();
-            discount = d.coupon.kind==='percent' ? Math.round(sub*d.coupon.value/100) : (d.coupon.kind==='fixed'? d.coupon.value*100 : 0);
-            msg.hidden=false; msg.style.color='#1f6b2e'; msg.textContent=`Coupon “${code}” applied.`;
-          } else { discount=0; coupon=''; msg.hidden=false; msg.style.color='#b00020'; msg.textContent='Invalid or expired coupon.'; }
+            if(d.coupon.kind==='voucher'){ voucherVal=Number(d.coupon.value)||0; discount=0; msg.textContent=`Gift voucher “${code}” applied — ${inr(voucherVal*100)} off your order.`; }
+            else { discount = d.coupon.kind==='percent' ? Math.round(sub*d.coupon.value/100) : (d.coupon.kind==='fixed'? d.coupon.value*100 : 0); voucherVal=0; msg.textContent=`Coupon “${code}” applied.`; }
+            msg.hidden=false; msg.style.color='#1f6b2e';
+          } else { discount=0; voucherVal=0; coupon=''; msg.hidden=false; msg.style.color='#b00020'; msg.textContent='Invalid or expired coupon.'; }
         }catch{ msg.hidden=false; msg.style.color='#b00020'; msg.textContent='Could not check coupon.'; }
         totals=recalc();
       });
@@ -249,6 +257,8 @@ import Icon from '../components/Icon.astro';
           const res=await fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(order)});
           if(!res.ok) throw new Error(((await res.json().catch(()=>({}))) as any).error||'Could not start payment');
           const data=await res.json();
+          // Fully covered by a gift voucher — no gateway payment, order already placed.
+          if(data.free && data.redirect){ try{ localStorage.setItem('apaulogy_last_order', JSON.stringify({...order,subtotal:totals.subtotal,shipping:totals.shipping,total:0,reference:data.order_number})); }catch{} Cart.clear(); window.location.href=data.redirect; return; }
           const ok=await loadRazorpay();
           if(!ok) throw new Error('Could not reach the payment gateway. Please try again.');
           const rzp=new (window as any).Razorpay({

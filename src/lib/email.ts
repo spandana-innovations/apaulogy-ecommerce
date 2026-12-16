@@ -92,6 +92,7 @@ export function orderConfirmationEmail(site: string, o: any) {
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-family:'EB Garamond',Georgia,serif;font-size:14px;color:#2b2b2b;margin-top:8px">
           <tr><td style="padding:3px 0;color:#767676">Subtotal</td><td style="padding:3px 0;text-align:right">${rupees(o.subtotal || 0)}</td></tr>
           <tr><td style="padding:3px 0;color:#767676">Shipping</td><td style="padding:3px 0;text-align:right">${rupees(o.shipping || 0)}</td></tr>
+          ${o.discount ? `<tr><td style="padding:3px 0;color:#767676">Gift voucher / discount${o.coupon ? ` (${o.coupon})` : ''}</td><td style="padding:3px 0;text-align:right">&ndash; ${rupees(o.discount)}</td></tr>` : ''}
           <tr><td style="padding:11px 0 0;font-family:Georgia,serif;font-size:17px;border-top:1px solid #111111">Total</td><td style="padding:11px 0 0;text-align:right;font-family:Georgia,serif;font-size:17px;border-top:1px solid #111111">${rupees(o.total || 0)}</td></tr>
         </table>
       </td></tr>

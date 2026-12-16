@@ -28,13 +28,16 @@ export interface CreateOrderInput {
   items: CartLine[];
   subtotal: number;
   shipping: number;
+  discount?: number;              // total money taken off (discounts + voucher), paise
   total: number;
+  coupon?: string | null;         // coupon/voucher code applied, if any
   billing?: Address;
   shipping_address?: Address;
   razorpay_order_id?: string | null;
   phonepe_order_id?: string | null;
   delivery_method?: string;
-  payment_method?: string; // 'razorpay' | 'phonepe' | 'bank'
+  payment_method?: string; // 'razorpay' | 'phonepe' | 'bank' | 'voucher'
+  status?: string;         // defaults to 'pending'; 'processing' for fully voucher-paid orders
 }
 
 function orderNumber(): string {
@@ -52,20 +55,24 @@ export async function createPendingOrder(
   input: CreateOrderInput,
 ): Promise<{ id: number; orderNumber: string }> {
   const notes = [input.payment_method ? `payment_method:${input.payment_method}` : '', input.delivery_method ? `delivery:${input.delivery_method}` : ''].filter(Boolean).join(' ') || null;
+  const status = input.status || 'pending';
   const insertOrder = (num: string) => db
     .prepare(
       `INSERT INTO orders
-        (order_number, email, phone, status, currency, subtotal, shipping, total,
-         billing_json, shipping_json, razorpay_order_id, phonepe_order_id, notes, source)
-       VALUES (?, ?, ?, 'pending', 'INR', ?, ?, ?, ?, ?, ?, ?, ?, 'web')`,
+        (order_number, email, phone, status, currency, subtotal, shipping, discount, total,
+         coupon, billing_json, shipping_json, razorpay_order_id, phonepe_order_id, notes, source)
+       VALUES (?, ?, ?, ?, 'INR', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'web')`,
     )
     .bind(
       num,
       input.email,
       input.phone ?? null,
+      status,
       input.subtotal,
       input.shipping,
+      input.discount ?? 0,
       input.total,
+      input.coupon ? String(input.coupon).toUpperCase() : null,
       input.billing ? JSON.stringify(input.billing) : null,
       input.shipping_address ? JSON.stringify(input.shipping_address) : null,
       input.razorpay_order_id ?? null,
@@ -104,12 +111,14 @@ export async function createPendingOrder(
   return { id: orderId, orderNumber: number };
 }
 
+/** Returns true only if this call transitioned a still-pending order to paid
+ *  (so callers can run post-payment side-effects — email, voucher use — once). */
 export async function markOrderPaid(
   db: D1Database,
   razorpayOrderId: string,
   razorpayPaymentId: string,
-): Promise<void> {
-  await db
+): Promise<boolean> {
+  const res: any = await db
     .prepare(
       `UPDATE orders
          SET status = 'processing', razorpay_payment_id = ?, updated_at = datetime('now')
@@ -117,10 +126,20 @@ export async function markOrderPaid(
     )
     .bind(razorpayPaymentId, razorpayOrderId)
     .run();
+  return Number(res?.meta?.changes || 0) > 0;
 }
 
-export async function markPhonePePaid(db: D1Database, phonepeOrderId: string, status: 'paid' | 'failed'): Promise<void> {
-  await db.prepare(`UPDATE orders SET status = ?, updated_at = datetime('now') WHERE phonepe_order_id = ? AND status = 'pending'`).bind(status, phonepeOrderId).run();
+export async function markPhonePePaid(db: D1Database, phonepeOrderId: string, status: 'paid' | 'failed' | 'processing'): Promise<boolean> {
+  const res: any = await db.prepare(`UPDATE orders SET status = ?, updated_at = datetime('now') WHERE phonepe_order_id = ? AND status = 'pending'`).bind(status, phonepeOrderId).run();
+  return Number(res?.meta?.changes || 0) > 0;
+}
+
+/** Record one redemption of a coupon/voucher. Call once per paid order that used a code. */
+export async function markCouponUsed(db: D1Database, code?: string | null): Promise<void> {
+  if (!db || !code) return;
+  try {
+    await db.prepare(`UPDATE coupons SET uses = COALESCE(uses,0) + 1 WHERE code = ?`).bind(String(code).toUpperCase()).run();
+  } catch (e) { console.error('markCouponUsed failed', e); }
 }
 
 /** Record a webhook event id; returns false if already seen (idempotency). */

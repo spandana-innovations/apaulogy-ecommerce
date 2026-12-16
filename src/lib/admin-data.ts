@@ -160,10 +160,13 @@ export async function listCoupons(env: Env) {
 }
 export async function upsertCoupon(env: Env, c: any) {
   if (!env?.DB) return false;
+  // Gift vouchers (kind='voucher') are one-time use by default; keep any existing
+  // use count on update so re-saving a voucher can't silently reset its redemption.
+  const maxUses = c.max_uses != null ? (Number(c.max_uses) || 0) : (c.kind === 'voucher' ? 1 : 0);
   try {
-    await env.DB.prepare(`INSERT INTO coupons (code,kind,value,min_order,active,ends,product_slug) VALUES (?,?,?,?,?,?,?)
-      ON CONFLICT(code) DO UPDATE SET kind=excluded.kind,value=excluded.value,min_order=excluded.min_order,active=excluded.active,ends=excluded.ends,product_slug=excluded.product_slug`)
-      .bind(String(c.code).toUpperCase(), c.kind, c.value || 0, c.min_order || 0, c.active ? 1 : 0, c.ends || null, c.product_slug || null).run();
+    await env.DB.prepare(`INSERT INTO coupons (code,kind,value,min_order,active,max_uses,ends,product_slug) VALUES (?,?,?,?,?,?,?,?)
+      ON CONFLICT(code) DO UPDATE SET kind=excluded.kind,value=excluded.value,min_order=excluded.min_order,active=excluded.active,max_uses=excluded.max_uses,ends=excluded.ends,product_slug=excluded.product_slug`)
+      .bind(String(c.code).toUpperCase(), c.kind, c.value || 0, c.min_order || 0, c.active ? 1 : 0, maxUses, c.ends || null, c.product_slug || null).run();
     return true;
   } catch { return false; }
 }

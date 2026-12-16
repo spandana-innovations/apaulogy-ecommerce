@@ -48,19 +48,20 @@ const prods = cat.products.map((p:any)=>({slug:p.slug,name:p.name})).sort((a:any
       </div>
       <div class="card" style="overflow:hidden">
         <table id="coup-tbl">
-          <thead><tr><th>Code</th><th>Type</th><th>Value</th><th>Min order</th><th>Active</th><th></th></tr></thead>
+          <thead><tr><th>Code</th><th>Type</th><th>Value</th><th>Expires</th><th>Used</th><th>Active</th><th></th></tr></thead>
           <tbody>
             {coupons.map((c:any)=>(
               <tr>
                 <td><strong>{c.code}</strong></td>
-                <td>{c.kind.replace('_',' ')}</td>
-                <td>{c.kind==='percent'?`${c.value}%`:c.kind==='fixed'?formatINR(c.value*100):'—'}</td>
-                <td class="muted">{c.min_order?formatINR(c.min_order*100):'—'}</td>
+                <td>{c.kind==='voucher'?'Gift voucher':c.kind.replace('_',' ')}</td>
+                <td>{c.kind==='percent'?`${c.value}%`:(c.kind==='fixed'||c.kind==='voucher')?formatINR(c.value*100):'—'}</td>
+                <td class="muted">{c.ends?new Date(c.ends).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}):'—'}</td>
+                <td class="muted">{c.max_uses?`${c.uses||0} / ${c.max_uses}${(c.uses||0)>=c.max_uses?' · used up':''}`:(c.uses||0)}</td>
                 <td>{c.active?'✓':'—'}</td>
                 <td style="text-align:right"><button class="del-coup" data-code={c.code} style="border:0;background:none;cursor:pointer;color:#b00020">Delete</button></td>
               </tr>
             ))}
-            {!coupons.length && <tr><td colspan="6" class="empty">No coupons yet.</td></tr>}
+            {!coupons.length && <tr><td colspan="7" class="empty">No coupons yet.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -124,12 +125,28 @@ const prods = cat.products.map((p:any)=>({slug:p.slug,name:p.name})).sort((a:any
     document.getElementById('add-coupon').addEventListener('click', ()=>{
       open('New coupon', `
         <label>Code<input id="c-code" placeholder="WELCOME10" style="text-transform:uppercase"/></label>
-        <label>Type<select id="c-kind"><option value="percent">Percent off</option><option value="fixed">Amount off (₹)</option><option value="free_shipping">Free shipping</option></select></label>
+        <label>Type<select id="c-kind"><option value="percent">Percent off</option><option value="fixed">Amount off (₹)</option><option value="voucher">Gift voucher (₹, one-time, covers shipping)</option><option value="free_shipping">Free shipping</option></select></label>
         <label>Value<input id="c-value" type="number" placeholder="10"/></label>
-        <label>Minimum order (₹, optional)<input id="c-min" type="number" placeholder="0"/></label>
-        <label>Restrict to one product (optional)<select id="c-prod"><option value="">Any product</option>${prodsOpt}</select></label>
+        <label id="c-min-wrap">Minimum order (₹, optional)<input id="c-min" type="number" placeholder="0"/></label>
+        <label id="c-ends-wrap" style="display:none">Expires on<input id="c-ends" type="date"/><small class="muted" style="display:block;margin-top:.2rem">Leave blank for 1 year from today.</small></label>
+        <label id="c-prod-wrap">Restrict to one product (optional)<select id="c-prod"><option value="">Any product</option>${prodsOpt}</select></label>
       `, async()=>{
-        await post('/api/admin/discounts',{type:'coupon',code:v('c-code'),kind:v('c-kind'),value:Number(v('c-value'))||0,min_order:Number(v('c-min'))||0,product_slug:v('c-prod'),active:1});
+        const kind=v('c-kind');
+        let ends = v('c-ends') || null;
+        let max_uses = 0;
+        if(kind==='voucher'){
+          max_uses = 1;
+          if(!ends){ const d=new Date(); d.setFullYear(d.getFullYear()+1); ends = d.toISOString().slice(0,10); }
+        }
+        await post('/api/admin/discounts',{type:'coupon',code:v('c-code'),kind,value:Number(v('c-value'))||0,min_order:Number(v('c-min'))||0,product_slug:v('c-prod'),ends,max_uses,active:1});
+      });
+      // Show the expiry field (and hide min-order/product, which don't apply) for gift vouchers.
+      const ck=document.getElementById('c-kind');
+      ck && ck.addEventListener('change', ()=>{
+        const isV = ck.value==='voucher';
+        const ew=document.getElementById('c-ends-wrap'); if(ew) ew.style.display = isV ? 'block' : 'none';
+        const mw=document.getElementById('c-min-wrap'); if(mw) mw.style.display = isV ? 'none' : 'block';
+        const pw=document.getElementById('c-prod-wrap'); if(pw) pw.style.display = isV ? 'none' : 'block';
       });
     });
     document.querySelectorAll('.del-disc').forEach(b=>b.addEventListener('click',async()=>{ if(confirm('Delete this discount?')){ await post('/api/admin/discounts',{type:'discount',delete:true,id:Number(b.dataset.id)}); }}));

@@ -1,9 +1,10 @@
 import type { APIRoute } from 'astro';
 import { phonepeConfig, phonepeToken } from '../../lib/payments';
-import { createPendingOrder } from '../../lib/db';
+import { createPendingOrder, markCouponUsed } from '../../lib/db';
 import { getProduct, variantPrice } from '../../lib/catalog';
-import { activeDiscounts, getCoupon, computeDiscount } from '../../lib/discounts';
+import { activeDiscounts, getCoupon, computeDiscount, voucherDeduction } from '../../lib/discounts';
 import { cartWeight, getRates, shippingFor } from '../../lib/shipping';
+import { notify } from '../../lib/notify';
 export const prerender = false;
 
 export const POST: APIRoute = async ({ request, locals }) => {
@@ -41,10 +42,43 @@ export const POST: APIRoute = async ({ request, locals }) => {
   const rates = await getRates(env, zone);
   // Shipping is always charged from the rate table — no free shipping, no Porter.
   const shipping = shippingFor(weight, rates);
-  const amount = Math.max(0, subtotal - discount) + shipping;   // paise, authoritative
-  if (amount < 100) return json({ error: 'Invalid amount.' }, 400);
+  // Gift voucher applies against the whole order (subtotal after discounts + shipping).
+  const grossTotal = Math.max(0, subtotal - discount) + shipping;
+  const voucher = voucherDeduction(coupon, grossTotal);
+  const amount = grossTotal - voucher;                          // paise, authoritative
+  const couponCode = coupon ? String(coupon.code).toUpperCase() : null;
+  const discountTotal = Math.min(subtotal + shipping, discount + voucher);
 
   const origin = env.SITE_URL || new URL(request.url).origin;
+
+  // ---- Fully covered by a gift voucher — place the order with NO gateway payment.
+  if (amount <= 0 && voucher > 0) {
+    if (!env.DB) return json({ error: 'Voucher orders are temporarily unavailable. Please try again later.' }, 503);
+    try {
+      const rec = await createPendingOrder(env.DB, {
+        email: b.email || '', phone: b.phone || '',
+        items: lines, subtotal, shipping, discount: discountTotal, total: 0, coupon: couponCode,
+        billing: b.billing || null, shipping_address: b.billing || null,
+        payment_method: 'voucher', status: 'processing',
+      });
+      await markCouponUsed(env.DB, couponCode);
+      try {
+        await notify(env, 'order_confirmation', {
+          order_number: rec.orderNumber, email: b.email || '', phone: b.phone || '',
+          name: (b.billing || {}).name, billing: b.billing || null, items: lines,
+          subtotal, shipping, discount: discountTotal, total: 0, coupon: couponCode,
+          payment_method: 'Gift voucher',
+        });
+      } catch (e) { console.error('voucher notify failed', e); }
+      return json({ ok: true, free: true, redirect: `${origin}/order-confirmed/?ref=${encodeURIComponent(rec.orderNumber)}`, order_number: rec.orderNumber });
+    } catch (e) {
+      console.error('voucher order failed', e);
+      return json({ error: 'Could not place your order. Please try again.' }, 500);
+    }
+  }
+
+  if (amount < 100) return json({ error: 'Invalid amount.' }, 400);
+
   const merchantOrderId = 'APG' + Date.now() + Math.random().toString(36).slice(2, 7);
 
   // Persist a pending order (so it appears in admin + can be status-checked), mirroring the Razorpay flow.
@@ -53,7 +87,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
     try {
       const rec = await createPendingOrder(env.DB, {
         email: b.email || '', phone: b.phone || '',
-        items: lines, subtotal, shipping, total: amount,
+        items: lines, subtotal, shipping, discount: discountTotal, total: amount, coupon: couponCode,
         billing: b.billing || null, shipping_address: b.billing || null,
         phonepe_order_id: merchantOrderId, payment_method: 'phonepe',
       });
