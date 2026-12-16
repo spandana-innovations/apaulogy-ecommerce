@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { phonepeConfig, phonepeToken } from '../../lib/payments';
-import { createPendingOrder, markCouponUsed } from '../../lib/db';
+import { createPendingOrder, redeemCoupon, releaseCoupon, markPhonePePaid } from '../../lib/db';
 import { getProduct, variantPrice } from '../../lib/catalog';
 import { activeDiscounts, getCoupon, computeDiscount, voucherDeduction } from '../../lib/discounts';
 import { cartWeight, getRates, shippingFor } from '../../lib/shipping';
@@ -51,9 +51,19 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
   const origin = env.SITE_URL || new URL(request.url).origin;
 
-  // ---- Fully covered by a gift voucher — place the order with NO gateway payment.
+  // One-time voucher/coupon: atomically CLAIM a redemption up front, so two
+  // simultaneous checkouts can never both redeem it (a single conditional
+  // UPDATE — never check `uses` first and increment later). The claim is
+  // released again below if the order can't be placed or PhonePe init fails.
+  const needsClaim = !!(couponCode && Number((coupon as any).max_uses || 0) > 0);
+  if (needsClaim && !env.DB) return json({ error: 'Voucher redemption is temporarily unavailable. Please try again later.' }, 503);
+  if (needsClaim) {
+    const claimed = await redeemCoupon(env.DB, couponCode);
+    if (!claimed) return json({ error: 'This voucher has already been used or has expired.' }, 409);
+  }
+
+  // ---- Fully covered by a gift voucher — place the order with NO PhonePe payment.
   if (amount <= 0 && voucher > 0) {
-    if (!env.DB) return json({ error: 'Voucher orders are temporarily unavailable. Please try again later.' }, 503);
     try {
       const rec = await createPendingOrder(env.DB, {
         email: b.email || '', phone: b.phone || '',
@@ -61,7 +71,6 @@ export const POST: APIRoute = async ({ request, locals }) => {
         billing: b.billing || null, shipping_address: b.billing || null,
         payment_method: 'voucher', status: 'processing',
       });
-      await markCouponUsed(env.DB, couponCode);
       try {
         await notify(env, 'order_confirmation', {
           order_number: rec.orderNumber, email: b.email || '', phone: b.phone || '',
@@ -73,15 +82,16 @@ export const POST: APIRoute = async ({ request, locals }) => {
       return json({ ok: true, free: true, redirect: `${origin}/order-confirmed/?ref=${encodeURIComponent(rec.orderNumber)}`, order_number: rec.orderNumber });
     } catch (e) {
       console.error('voucher order failed', e);
+      await releaseCoupon(env.DB, couponCode);   // placing failed -> give the voucher back
       return json({ error: 'Could not place your order. Please try again.' }, 500);
     }
   }
 
-  if (amount < 100) return json({ error: 'Invalid amount.' }, 400);
+  if (amount < 100) { if (needsClaim) await releaseCoupon(env.DB, couponCode); return json({ error: 'Invalid amount.' }, 400); }
 
   const merchantOrderId = 'APG' + Date.now() + Math.random().toString(36).slice(2, 7);
 
-  // Persist a pending order (so it appears in admin + can be status-checked), mirroring the Razorpay flow.
+  // Persist a pending order (so it appears in admin + can be status-checked).
   let orderNumber = '';
   if (env.DB) {
     try {
@@ -92,7 +102,11 @@ export const POST: APIRoute = async ({ request, locals }) => {
         phonepe_order_id: merchantOrderId, payment_method: 'phonepe',
       });
       orderNumber = rec.orderNumber;
-    } catch (e) { console.error('phonepe order record failed', e); }
+    } catch (e) {
+      console.error('phonepe order record failed', e);
+      // Can't track the order -> don't take payment against the voucher.
+      if (needsClaim) { await releaseCoupon(env.DB, couponCode); return json({ error: 'Could not start your order. Please try again.' }, 500); }
+    }
   }
 
   const payload = {
@@ -110,8 +124,13 @@ export const POST: APIRoute = async ({ request, locals }) => {
     });
     const d: any = await r.json();
     if (r.ok && d?.redirectUrl) return json({ ok: true, redirect: d.redirectUrl, order: merchantOrderId, order_number: orderNumber });
+    // Initiation failed — release the claimed voucher and mark the order failed.
+    if (needsClaim) await releaseCoupon(env.DB, couponCode);
+    try { if (env.DB) await markPhonePePaid(env.DB, merchantOrderId, 'failed'); } catch {}
     return json({ error: d?.message || d?.code || 'PhonePe initiation failed.', detail: d }, 502);
   } catch (e: any) {
+    if (needsClaim) await releaseCoupon(env.DB, couponCode);
+    try { if (env.DB) await markPhonePePaid(env.DB, merchantOrderId, 'failed'); } catch {}
     return json({ error: 'Could not reach PhonePe: ' + (e?.message || e) }, 502);
   }
 };

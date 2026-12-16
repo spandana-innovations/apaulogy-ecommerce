@@ -113,6 +113,14 @@ CREATE TABLE IF NOT EXISTS free_shipping_products (
   added_at TEXT DEFAULT (datetime('now'))
 );
 
+-- Fixed-window rate limiter: brute-force / enumeration protection for coupon &
+-- voucher code lookups. Also created lazily by src/lib/ratelimit.ts.
+CREATE TABLE IF NOT EXISTS rate_limits (
+  bucket TEXT PRIMARY KEY,   -- e.g. 'coupon:<ip>:<window-start-epoch>'
+  count INTEGER DEFAULT 0,
+  reset_at INTEGER           -- epoch seconds when this window expires
+);
+
 -- Extend coupons with an optional per-product constraint (safe if column exists)
 -- (D1 ignores duplicate-column errors on re-run; wrap in a no-op if already added)
 

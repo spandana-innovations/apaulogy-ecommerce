@@ -10,13 +10,15 @@
 --   * ends            -> 1 year from the day this is run (date of issue).
 --   * Redeemable only through the website checkout.
 --
--- Codes use an unambiguous charset (no 0/O/1/I/L) so they're safe to hand out.
+-- Codes use an unambiguous charset (no 0/O/1/I/L) and a 10-character random
+-- secret (~8.2e14 combinations), so they can't be guessed or enumerated; the
+-- coupon-validation endpoint is also rate-limited.
 
 INSERT OR IGNORE INTO coupons (code, kind, value, min_order, active, uses, max_uses, ends)
-VALUES ('APG-GIFT3K-UWB5', 'voucher', 3000, 0, 1, 0, 1, date('now', '+1 year'));
+VALUES ('APG-G3K-W3TTW-TU5BQ', 'voucher', 3000, 0, 1, 0, 1, date('now', '+1 year'));
 
 INSERT OR IGNORE INTO coupons (code, kind, value, min_order, active, uses, max_uses, ends)
-VALUES ('APG-GIFT2K-95RS', 'voucher', 2000, 0, 1, 0, 1, date('now', '+1 year'));
+VALUES ('APG-G2K-HRBNP-QNZWQ', 'voucher', 2000, 0, 1, 0, 1, date('now', '+1 year'));
 
 -- Verify:
 --   SELECT code, kind, value, active, uses, max_uses, ends FROM coupons WHERE kind='voucher';
