@@ -69,5 +69,6 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (path.startsWith('/api/')) {
     return harden(new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json' } }));
   }
-  return harden(context.redirect('/'));
+  // Unauthenticated admin page → send to the admin login, not the storefront.
+  return harden(context.redirect('/apaulogy-admin/login'));
 });
