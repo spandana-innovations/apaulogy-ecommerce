@@ -38,6 +38,9 @@ export async function sendEmail(env: Env, to: string, subject: string, html: str
 
 /* ---- Branded template shell ---------------------------------------------- */
 const rupees = (paise: number) => '₹' + (Math.round(paise) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 });
+/* Escape any value that originates from an order (customer name, item/variant,
+   coupon) before it goes into email HTML, so it can't inject markup. */
+const esc = (s: any) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 
 function shell(site, title, kicker, body) {
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
@@ -70,7 +73,7 @@ function shell(site, title, kicker, body) {
 function itemsTable(items) {
   if (!items?.length) return '';
   const rows = items.map((it) => `<tr>
-    <td style="padding:15px 0;border-bottom:1px solid #e3e3e3;font-family:Georgia,serif;font-size:16px;color:#000000">${it.name}${it.quantity > 1 ? `<span style="color:#767676;font-size:13px"> &times; ${it.quantity}</span>` : ''}${it.variant ? `<br/><span style="font-family:'EB Garamond',Georgia,serif;color:#767676;font-size:13px">${it.variant}</span>` : ''}</td>
+    <td style="padding:15px 0;border-bottom:1px solid #e3e3e3;font-family:Georgia,serif;font-size:16px;color:#000000">${esc(it.name)}${it.quantity > 1 ? `<span style="color:#767676;font-size:13px"> &times; ${it.quantity}</span>` : ''}${it.variant ? `<br/><span style="font-family:'EB Garamond',Georgia,serif;color:#767676;font-size:13px">${esc(it.variant)}</span>` : ''}</td>
     <td style="padding:15px 0;border-bottom:1px solid #e3e3e3;text-align:right;font-family:Georgia,serif;font-size:15px;color:#000000;white-space:nowrap">${rupees(it.price * it.quantity)}</td>
   </tr>`).join('');
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>`;
@@ -79,7 +82,7 @@ function itemsTable(items) {
 export function orderConfirmationEmail(site: string, o: any) {
   const body = `
     <p style="font-family:Georgia,serif;font-size:17px;line-height:1.75;color:#2b2b2b;text-align:center;margin:0 0 26px">
-      Thank you, ${o.name || 'friend'}. A little piece of Paul's world is on its way to you.
+      Thank you, ${esc(o.name) || 'friend'}. A little piece of Paul's world is on its way to you.
     </p>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #111111">
       <tr><td style="padding:22px 24px">
@@ -92,7 +95,7 @@ export function orderConfirmationEmail(site: string, o: any) {
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-family:'EB Garamond',Georgia,serif;font-size:14px;color:#2b2b2b;margin-top:8px">
           <tr><td style="padding:3px 0;color:#767676">Subtotal</td><td style="padding:3px 0;text-align:right">${rupees(o.subtotal || 0)}</td></tr>
           <tr><td style="padding:3px 0;color:#767676">Shipping</td><td style="padding:3px 0;text-align:right">${rupees(o.shipping || 0)}</td></tr>
-          ${o.discount ? `<tr><td style="padding:3px 0;color:#767676">Gift voucher / discount${o.coupon ? ` (${o.coupon})` : ''}</td><td style="padding:3px 0;text-align:right">&ndash; ${rupees(o.discount)}</td></tr>` : ''}
+          ${o.discount ? `<tr><td style="padding:3px 0;color:#767676">Gift voucher / discount${o.coupon ? ` (${esc(o.coupon)})` : ''}</td><td style="padding:3px 0;text-align:right">&ndash; ${rupees(o.discount)}</td></tr>` : ''}
           <tr><td style="padding:11px 0 0;font-family:Georgia,serif;font-size:17px;border-top:1px solid #111111">Total</td><td style="padding:11px 0 0;text-align:right;font-family:Georgia,serif;font-size:17px;border-top:1px solid #111111">${rupees(o.total || 0)}</td></tr>
         </table>
       </td></tr>
@@ -114,7 +117,7 @@ export function shippingUpdateEmail(site: string, o: any) {
        </td></tr></table>` : '';
   const body = `
     <p style="font-family:Georgia,serif;font-size:17px;line-height:1.75;color:#2b2b2b;text-align:center;margin:0 0 22px">
-      Good news, ${o.name || 'friend'} — order <strong>${o.order_number}</strong> has left the studio.
+      Good news, ${esc(o.name) || 'friend'} — order <strong>${esc(o.order_number)}</strong> has left the studio.
     </p>${track}
     <p style="font-family:'EB Garamond',Georgia,serif;font-size:14px;line-height:1.8;color:#767676;text-align:center;margin:22px 0 0">Thank you for supporting the gallery.</p>`;
   return { subject: `Your aPaulogy order ${o.order_number} has shipped`, html: shell(site, 'On Its Way', 'Shipping update', body) };

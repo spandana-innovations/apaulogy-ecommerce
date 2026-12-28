@@ -1,10 +1,14 @@
 import type { APIRoute } from 'astro';
 import { ensureCustomerAuth, getCustomer, verifyResetToken, hashPassword, createCustomerSession, sessionCookie } from '../../../lib/customer-auth';
+import { tooMany } from '../../../lib/ratelimit';
 export const prerender = false;
 const j = (o: any, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json' } });
 
 export const POST: APIRoute = async ({ request, locals }) => {
   const env = (locals as any)?.runtime?.env ?? {};
+  // Throttle reset-token submission attempts per IP.
+  const blocked = await tooMany(env, request, 'reset', 10, 900);
+  if (blocked) return blocked;
   if (!env.DB) return j({ ok: false, error: 'Accounts are temporarily unavailable.' }, 503);
   let b: any = {}; try { b = await request.json(); } catch {}
   const password = String(b.password || '');

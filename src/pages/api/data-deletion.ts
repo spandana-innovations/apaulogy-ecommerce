@@ -1,9 +1,13 @@
 import type { APIRoute } from 'astro';
+import { tooMany } from '../../lib/ratelimit';
 
 export const prerender = false;
 
 export const POST: APIRoute = async ({ request, locals }) => {
   const env = locals?.runtime?.env ?? ({} as Record<string, any>);
+  // Anti-spam: cap deletion requests per IP (this endpoint is unauthenticated).
+  const blocked = await tooMany(env, request, 'data-deletion', 5, 3600);
+  if (blocked) return blocked;
   let body: Record<string, string> = {};
   try {
     body = await request.json();

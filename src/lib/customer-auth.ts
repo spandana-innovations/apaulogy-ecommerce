@@ -9,8 +9,24 @@ const PBKDF2_ITERS = 100_000;
 type Env = Record<string, any>;
 const enc = new TextEncoder();
 
-function secretOf(env: Env): string {
-  return env.CUSTOMER_SECRET || env.ADMIN_SECRET || 'apaulogy-dev-secret-change-me';
+const DEFAULT_SECRET = 'apaulogy-dev-secret-change-me';
+/** Signing secret, or null when only the public dev default is available.
+ *  Falls back to ADMIN_SECRET. When null, sessions/tokens are neither issued nor
+ *  trusted (fail closed), so a missing secret can't leave them forgeable. */
+function secretOf(env: Env): string | null {
+  const s = env.CUSTOMER_SECRET || env.ADMIN_SECRET;
+  return s && s !== DEFAULT_SECRET ? s : null;
+}
+/** True when a real signing secret is configured, so customer sessions can work. */
+export function customerAuthReady(env: Env): boolean {
+  return secretOf(env) !== null;
+}
+/** Constant-time string comparison. */
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let out = 0;
+  for (let i = 0; i < a.length; i++) out |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return out === 0;
 }
 
 function b64(bytes: ArrayBuffer | Uint8Array): string {
@@ -59,14 +75,18 @@ async function sign(payload: string, secret: string): Promise<string> {
   return b64url(sig);
 }
 export async function createCustomerSession(env: Env, email: string, name: string): Promise<string> {
+  const secret = secretOf(env);
+  if (!secret) throw new Error('No signing secret configured — refusing to issue a session.');
   const payload = JSON.stringify({ e: email, n: name, exp: Math.floor(Date.now() / 1000) + TTL_SECONDS });
   const p64 = b64url(enc.encode(payload));
-  return `${p64}.${await sign(p64, secretOf(env))}`;
+  return `${p64}.${await sign(p64, secret)}`;
 }
 export async function readCustomerSession(token: string | undefined, env: Env): Promise<{ email: string; name: string } | null> {
   if (!token || !token.includes('.')) return null;
+  const secret = secretOf(env);
+  if (!secret) return null;
   const [p64, sig] = token.split('.');
-  if (sig !== await sign(p64, secretOf(env))) return null;
+  if (!safeEqual(sig, await sign(p64, secret))) return null;
   try {
     const d = JSON.parse(b64urlToStr(p64));
     if (typeof d.exp !== 'number' || d.exp <= Math.floor(Date.now() / 1000)) return null;
@@ -116,14 +136,18 @@ export async function getCustomer(db: any, email: string): Promise<any | null> {
    hash, so once the password changes the token no longer validates. 1h TTL. */
 const RESET_TTL = 60 * 60;
 export async function createResetToken(env: Env, email: string, pwHash: string): Promise<string> {
+  const secret = secretOf(env);
+  if (!secret) throw new Error('No signing secret configured — refusing to issue a reset token.');
   const payload = JSON.stringify({ e: email.toLowerCase(), h: (pwHash || '').slice(0, 24), exp: Math.floor(Date.now() / 1000) + RESET_TTL });
   const p64 = b64url(enc.encode(payload));
-  return `${p64}.${await sign(p64, secretOf(env))}`;
+  return `${p64}.${await sign(p64, secret)}`;
 }
 export async function verifyResetToken(token: string | undefined, env: Env): Promise<{ email: string; hashPrefix: string } | null> {
   if (!token || !token.includes('.')) return null;
+  const secret = secretOf(env);
+  if (!secret) return null;
   const [p64, sig] = token.split('.');
-  if (sig !== await sign(p64, secretOf(env))) return null;
+  if (!safeEqual(sig, await sign(p64, secret))) return null;
   try {
     const d = JSON.parse(b64urlToStr(p64));
     if (typeof d.exp !== 'number' || d.exp <= Math.floor(Date.now() / 1000)) return null;

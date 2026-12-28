@@ -44,3 +44,22 @@ export async function rateLimit(
     return { ok: true, remaining: limit, retryAfter: 0 };
   }
 }
+
+/**
+ * Convenience guard for an endpoint: counts one hit for this request's IP under
+ * `name` and, if over `limit` per `windowSec`, returns a ready 429 JSON Response.
+ * Returns null when the request is allowed. Usage:
+ *   const blocked = await tooMany(env, request, 'login', 8, 600);
+ *   if (blocked) return blocked;
+ */
+export async function tooMany(
+  env: Env, request: Request, name: string, limit: number, windowSec: number,
+  message = 'Too many attempts. Please wait a little and try again.',
+): Promise<Response | null> {
+  const rl = await rateLimit(env, `${name}:${clientIp(request)}`, limit, windowSec);
+  if (rl.ok) return null;
+  return new Response(
+    JSON.stringify({ ok: false, error: message }),
+    { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': String(rl.retryAfter || windowSec) } },
+  );
+}

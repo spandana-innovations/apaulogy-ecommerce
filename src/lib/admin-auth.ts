@@ -7,8 +7,28 @@ const TTL_SECONDS = 60 * 60 * 8; // 8 hours
 
 type Env = Record<string, any>;
 
-function secretOf(env: Env): string {
-  return env.ADMIN_SECRET || 'apaulogy-dev-secret-change-me';
+const DEFAULT_SECRET = 'apaulogy-dev-secret-change-me';
+
+/** The signing secret, or null when only the public dev default is available.
+ *  When null, sessions are neither issued nor trusted (fail closed) — a missing
+ *  ADMIN_SECRET must never leave sessions forgeable with a secret that is public
+ *  in the source. */
+function secretOf(env: Env): string | null {
+  const s = env.ADMIN_SECRET;
+  return s && s !== DEFAULT_SECRET ? s : null;
+}
+
+/** True when a real ADMIN_SECRET is configured, so admin sign-in can work. */
+export function authConfigured(env: Env): boolean {
+  return secretOf(env) !== null;
+}
+
+/** Constant-time string comparison (avoids leaking HMAC via timing). */
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let out = 0;
+  for (let i = 0; i < a.length; i++) out |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return out === 0;
 }
 
 /* Accounts come from (in order): built-in defaults, the single ADMIN_USER/ADMIN_PASS
@@ -27,11 +47,6 @@ function accounts(env: Env): { user: string; pass: string }[] {
     }
   }
   return list;
-}
-
-// kept for the session/captcha code that only needs the signing secret
-function creds(env: Env) {
-  return { secret: secretOf(env) };
 }
 
 const enc = new TextEncoder();
@@ -53,7 +68,8 @@ async function sign(payload: string, secret: string): Promise<string> {
 }
 
 export async function createSession(env: Env): Promise<string> {
-  const { secret } = creds(env);
+  const secret = secretOf(env);
+  if (!secret) throw new Error('ADMIN_SECRET is not configured — refusing to issue a session.');
   const payload = JSON.stringify({ u: 'admin', exp: Math.floor(Date.now() / 1000) + TTL_SECONDS });
   const p64 = b64url(enc.encode(payload));
   const sig = await sign(p64, secret);
@@ -62,10 +78,11 @@ export async function createSession(env: Env): Promise<string> {
 
 export async function verifySession(token: string | undefined, env: Env): Promise<boolean> {
   if (!token || !token.includes('.')) return false;
+  const secret = secretOf(env);
+  if (!secret) return false; // no real secret -> trust nothing
   const [p64, sig] = token.split('.');
-  const { secret } = creds(env);
   const expected = await sign(p64, secret);
-  if (sig !== expected) return false;
+  if (!safeEqual(sig, expected)) return false;
   try {
     const data = JSON.parse(b64urlToStr(p64));
     return typeof data.exp === 'number' && data.exp > Math.floor(Date.now() / 1000);

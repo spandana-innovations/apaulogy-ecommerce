@@ -1,11 +1,15 @@
 import type { APIRoute } from 'astro';
 import { ensureCustomerAuth, getCustomer, createResetToken } from '../../../lib/customer-auth';
 import { sendEmail, emailConfig } from '../../../lib/email';
+import { tooMany } from '../../../lib/ratelimit';
 export const prerender = false;
 const j = (o: any, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json' } });
 
 export const POST: APIRoute = async ({ request, locals }) => {
   const env = (locals as any)?.runtime?.env ?? {};
+  // Stop reset-email bombing / quota abuse: cap requests per IP.
+  const blocked = await tooMany(env, request, 'forgot', 5, 900);
+  if (blocked) return blocked;
   let b: any = {}; try { b = await request.json(); } catch {}
   const email = String(b.email || '').trim().toLowerCase();
   // Always respond the same way — never reveal whether an account exists.

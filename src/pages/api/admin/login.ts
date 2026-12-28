@@ -1,9 +1,20 @@
 import type { APIRoute } from 'astro';
-import { checkCredentials, createSession, sessionCookie, roleHintCookie } from '../../../lib/admin-auth';
+import { checkCredentials, createSession, sessionCookie, roleHintCookie, authConfigured } from '../../../lib/admin-auth';
+import { tooMany } from '../../../lib/ratelimit';
 export const prerender = false;
 
 export const POST: APIRoute = async ({ request, locals }) => {
   const env = (locals as any)?.runtime?.env ?? {};
+
+  // Brute-force protection: cap sign-in attempts per IP.
+  const blocked = await tooMany(env, request, 'admin-login', 8, 600, 'Too many sign-in attempts. Please wait a few minutes and try again.');
+  if (blocked) return blocked;
+
+  // Fail closed if the signing secret isn't configured (sessions can't be trusted).
+  if (!authConfigured(env)) {
+    return new Response(JSON.stringify({ ok: false, error: 'Sign-in is temporarily unavailable. (Server not configured.)' }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+  }
+
   let body: any = {};
   try { body = await request.json(); } catch {}
 
