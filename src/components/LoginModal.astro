@@ -54,6 +54,20 @@
         <button type="button" class="lm-btn" id="lm-create-go">Create account</button>
       </div>
 
+      <!-- Human verification (shown on the sign-in / create steps) -->
+      <div class="lm-verify" id="lm-verify" hidden>
+        <div class="lm-slide" id="lm-slide" role="slider" tabindex="0" aria-label="Slide to verify you are human" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <span class="lm-slide-fill" id="lm-slide-fill"></span>
+          <span class="lm-slide-label">Slide to verify →</span>
+          <span class="lm-slide-ok">✓ Verified</span>
+          <span class="lm-slide-handle" id="lm-slide-handle">›</span>
+        </div>
+        <div class="lm-cap">
+          <div class="lm-cap-head"><span class="lm-cap-q" id="lm-cap-q">Loading check…</span><button type="button" class="lm-cap-refresh" id="lm-cap-refresh">↻ new</button></div>
+          <div class="lm-cap-grid" id="lm-cap-grid"><div class="lm-cap-load">Loading image check…</div></div>
+        </div>
+      </div>
+
       <p class="lm-err" id="lm-err" hidden></p>
     </form>
 
@@ -104,6 +118,27 @@
   .lm-reqs li.ok{ color:var(--color-ink); }
   .lm-reqs li.ok::before{ content:"✓"; color:#1f7a43; }
 
+  /* verify: slide + image captcha */
+  .lm-verify{ margin-top:1.1rem; }
+  .lm-slide{ position:relative; height:44px; background:#f1eee7; border:1px solid var(--color-line-strong); border-radius:22px; overflow:hidden; user-select:none; touch-action:none; }
+  .lm-slide-label{ position:absolute; inset:0; display:grid; place-items:center; font-family:var(--font-sans); font-size:.78rem; color:var(--color-muted); pointer-events:none; transition:opacity .2s; }
+  .lm-slide-fill{ position:absolute; left:0; top:0; bottom:0; width:42px; background:#111; opacity:.08; border-radius:22px; }
+  .lm-slide-handle{ position:absolute; left:2px; top:2px; width:40px; height:38px; background:#111; color:#fff; border-radius:19px; display:grid; place-items:center; cursor:grab; }
+  .lm-slide.done{ background:#e2efe3; border-color:#bcd9be; }
+  .lm-slide.done .lm-slide-handle{ background:#1f6b2e; cursor:default; }
+  .lm-slide.done .lm-slide-label{ opacity:0; }
+  .lm-slide-ok{ position:absolute; inset:0; display:grid; place-items:center; font-family:var(--font-sans); font-size:.78rem; color:#1f6b2e; opacity:0; transition:opacity .2s; }
+  .lm-slide.done .lm-slide-ok{ opacity:1; }
+  .lm-cap{ margin-top:.9rem; }
+  .lm-cap-head{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:.45rem; }
+  .lm-cap-q{ font-family:var(--font-sans); font-size:.76rem; color:var(--color-muted); } .lm-cap-q b{ color:var(--color-ink); }
+  .lm-cap-refresh{ background:none; border:0; color:var(--color-muted); font-size:.7rem; cursor:pointer; text-decoration:underline; }
+  .lm-cap-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:5px; }
+  .lm-cap-load{ grid-column:1/-1; font-family:var(--font-sans); font-size:.74rem; color:var(--color-muted); text-align:center; padding:.5rem 0; }
+  .lm-cap-tile{ position:relative; aspect-ratio:1; border:2px solid var(--color-line); border-radius:6px; overflow:hidden; cursor:pointer; background:#f1eee7; padding:0; }
+  .lm-cap-tile img{ width:100%; height:100%; object-fit:cover; display:block; }
+  .lm-cap-tile.sel{ border-color:#111; box-shadow:0 0 0 2px #111; }
+
 </style>
 
 <script>
@@ -118,9 +153,44 @@
     const steps = { email: root.querySelector('[data-step=email]'), password: root.querySelector('[data-step=password]'), create: root.querySelector('[data-step=create]') };
     const title = document.getElementById('lm-title'), sub = document.getElementById('lm-sub'), alt = document.getElementById('lm-alt');
     const emailI = document.getElementById('lm-email');
+    const verify = document.getElementById('lm-verify');
     let mode = 'signin';
 
-    function show(step){ Object.values(steps).forEach(s=>s.hidden=true); steps[step].hidden=false; err.hidden=true; }
+    /* ---- slide-to-verify ---- */
+    const slide=document.getElementById('lm-slide'), sHandle=document.getElementById('lm-slide-handle'), sFill=document.getElementById('lm-slide-fill');
+    let sDrag=false, sDone=false, sStart=0, sx=0;
+    const sMax=()=> slide.clientWidth - sHandle.clientWidth - 4;
+    function sMove(px){ sx=Math.max(0,Math.min(sMax(),px)); sHandle.style.left=(2+sx)+'px'; sFill.style.width=(42+sx)+'px'; }
+    function sFinish(ok){ if(ok){ sDone=true; sMove(sMax()); slide.classList.add('done'); sHandle.textContent='✓'; } else sMove(0); }
+    function sReset(){ sDone=false; slide.classList.remove('done'); sHandle.textContent='›'; sMove(0); }
+    function sDown(e){ if(sDone)return; sDrag=true; sStart=(e.touches?e.touches[0].clientX:e.clientX)-sx; }
+    function sMv(e){ if(!sDrag||sDone)return; const cx=(e.touches?e.touches[0].clientX:e.clientX); sMove(cx-sStart); if(e.cancelable)e.preventDefault(); }
+    function sUp(){ if(!sDrag||sDone)return; sDrag=false; sFinish(sx>=sMax()-4); }
+    sHandle.addEventListener('mousedown',sDown); window.addEventListener('mousemove',sMv); window.addEventListener('mouseup',sUp);
+    sHandle.addEventListener('touchstart',sDown,{passive:false}); window.addEventListener('touchmove',sMv,{passive:false}); window.addEventListener('touchend',sUp);
+    slide.addEventListener('keydown',(e)=>{ if(!sDone&&(e.key==='ArrowRight'||e.key==='Enter'||e.key===' ')){ sFinish(true); e.preventDefault(); } });
+
+    /* ---- image captcha ---- */
+    const capGrid=document.getElementById('lm-cap-grid'), capQ=document.getElementById('lm-cap-q');
+    let capChosen='', capNonce='', capExp='', capSig='';
+    async function loadCaptcha(){
+      capChosen=''; capQ.textContent='Loading check…'; capGrid.innerHTML='<div class="lm-cap-load">Loading image check…</div>';
+      try{
+        const r=await fetch('/api/captcha',{headers:{'accept':'application/json'}}); const d=await r.json();
+        if(!d.ok){ capQ.textContent='Check unavailable — tap ↻'; capGrid.innerHTML=''; return; }
+        capNonce=d.nonce; capExp=d.exp; capSig=d.sig;
+        capQ.innerHTML='Tap the <b>'+String(d.prompt).replace(/[<>&]/g,'')+'</b>';
+        capGrid.innerHTML='';
+        d.tiles.forEach((t)=>{ const b=document.createElement('button'); b.type='button'; b.className='lm-cap-tile'; const im=document.createElement('img'); im.src=t.img; im.alt=''; b.appendChild(im);
+          b.addEventListener('click',()=>{ capGrid.querySelectorAll('.lm-cap-tile').forEach(x=>x.classList.remove('sel')); b.classList.add('sel'); capChosen=String(t.i); });
+          capGrid.appendChild(b); });
+      }catch{ capQ.textContent='Check unavailable — tap ↻'; capGrid.innerHTML=''; }
+    }
+    document.getElementById('lm-cap-refresh').addEventListener('click',loadCaptcha);
+    function resetVerify(){ verify.hidden=false; sReset(); loadCaptcha(); }
+    function hideVerify(){ verify.hidden=true; }
+
+    function show(step){ Object.values(steps).forEach(s=>s.hidden=true); steps[step].hidden=false; err.hidden=true; if(step==='email') hideVerify(); else resetVerify(); }
     function open(){ root.hidden=false; root.setAttribute('aria-hidden','false'); document.body.style.overflow='hidden'; show('email'); title.textContent='Sign in'; sub.textContent='Enter your email to continue'; alt.hidden=false; mode='signin'; setTimeout(()=>emailI.focus(),50); }
     function close(){ root.hidden=true; root.setAttribute('aria-hidden','true'); document.body.style.overflow=''; }
     (window).apaulogyLogin = open;
@@ -132,6 +202,7 @@
     root.querySelectorAll('.lm-eye').forEach(btn=>{ btn.innerHTML=eyeIcon(false); btn.addEventListener('click',()=>{ const inp=document.getElementById(btn.dataset.eye); const show=inp.type==='password'; inp.type=show?'text':'password'; btn.innerHTML=eyeIcon(show); inp.focus(); }); });
 
     function validEmail(v){ return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v); }
+    function checkVerify(){ if(!sDone){ err.textContent='Please slide to verify first.'; err.hidden=false; return false; } if(capChosen===''){ err.textContent='Please tap the correct image.'; err.hidden=false; return false; } return true; }
 
     document.getElementById('lm-next').addEventListener('click',()=>{
       const v=emailI.value.trim();
@@ -145,13 +216,15 @@
     document.getElementById('lm-back-2').addEventListener('click',()=>{ show('email'); title.textContent='Sign in'; sub.textContent='Enter your email to continue'; alt.hidden=false; emailI.focus(); });
     document.getElementById('lm-toggle').addEventListener('click',()=>{ mode = mode==='create'?'signin':'create'; document.getElementById('lm-alt-q').textContent = mode==='create'?'Already have an account?':'New here?'; document.getElementById('lm-toggle').textContent = mode==='create'?'Sign in':'Create an account'; });
 
+    // Customer sign-in -> /api/account/login (NOT the admin endpoint).
     async function submit(email, pass){
       err.hidden=true;
+      if(!checkVerify()) return;
       try{
-        const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ user:email, pass, verified:'1' })});
+        const r=await fetch('/api/account/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ email, password:pass, verified:'1', cap_chosen:Number(capChosen), cap_nonce:capNonce, cap_exp:Number(capExp), cap_sig:capSig })});
         const d=await r.json().catch(()=>({}));
-        if(r.ok && d.ok){ location.href = d.redirect || '/apaulogy-admin/'; return; }
-        err.textContent = d.error || 'Incorrect email or password.'; err.hidden=false;
+        if(r.ok && d.ok){ location.href = '/account/'; return; }
+        err.textContent = d.error || 'Incorrect email or password.'; err.hidden=false; loadCaptcha(); sReset();
       }catch{ err.textContent='Network error. Please try again.'; err.hidden=false; }
     }
     document.getElementById('lm-form').addEventListener('submit',(e)=>{ e.preventDefault(); if(!steps.password.hidden){ submit(emailI.value.trim(), document.getElementById('lm-pass').value); } });
@@ -167,11 +240,19 @@
       strengthEl.className='lm-strength s'+lvl;
       strengthLbl.textContent = lvl<=1?'Weak password' : lvl===2?'Acceptable' : lvl===3?'Strong' : 'Very strong';
     });
-    document.getElementById('lm-create-go').addEventListener('click',()=>{
+    document.getElementById('lm-create-go').addEventListener('click',async ()=>{
       const v=np.value; const {n}=scorePw(v);
+      const name=document.getElementById('lm-name').value.trim();
+      if(!name){ err.textContent='Please enter your name.'; err.hidden=false; return; }
       if(v.length<8 || n<2){ err.textContent='Please choose a stronger password (8+ chars, mix of types).'; err.hidden=false; return; }
-      // Customer accounts aren't enabled yet — guide gracefully.
-      err.textContent='Account creation is coming soon — your details are valid. For now, please continue as a guest at checkout.'; err.hidden=false;
+      if(!checkVerify()) return;
+      err.hidden=true;
+      try{
+        const r=await fetch('/api/account/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ name, email:emailI.value.trim(), password:v, verified:'1', cap_chosen:Number(capChosen), cap_nonce:capNonce, cap_exp:Number(capExp), cap_sig:capSig })});
+        const d=await r.json().catch(()=>({}));
+        if(r.ok && d.ok){ location.href='/account/'; return; }
+        err.textContent = d.error || 'Could not create the account.'; err.hidden=false; loadCaptcha(); sReset();
+      }catch{ err.textContent='Network error. Please try again.'; err.hidden=false; }
     });
   }
   initLoginModal();
