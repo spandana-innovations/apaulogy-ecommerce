@@ -1,18 +1,18 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import ProductCard from '../../components/ProductCard.astro';
-import { getCategories, getCategory, getProductsByCategory, getChildCategories, hasMixedKinds } from '../../lib/catalog';
+import { getCategory, getChildCategories, hasMixedKinds } from '../../lib/catalog';
+import { liveProductsByCategory } from '../../lib/live-catalog';
 import { breadcrumbSchema, collectionSchema } from '../../lib/seo';
 
-export function getStaticPaths() {
-  return getCategories().map((c) => ({ params: { slug: c.slug } }));
-}
+export const prerender = false; // server-rendered so admin price/visibility edits show live
 
+const env = (Astro.locals as any)?.runtime?.env ?? {};
 const { slug } = Astro.params;
 const category = getCategory(slug!);
 if (!category) return Astro.redirect('/404');
 
-const products = getProductsByCategory(slug!);
+const products = await liveProductsByCategory(env, slug!);
 const children = getChildCategories(slug!);
 const mixedKinds = hasMixedKinds(products);
 const parent = category.parent_slug ? getCategory(category.parent_slug) : null;

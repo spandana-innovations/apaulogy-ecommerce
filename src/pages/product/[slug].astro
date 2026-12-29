@@ -2,23 +2,23 @@
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import ProductCard from '../../components/ProductCard.astro';
 import Icon from '../../components/Icon.astro';
-import { getProducts, getProduct, getCategory, getRelatedProducts, effectivePrice, isOnSale, hasPriceRange } from '../../lib/catalog';
+import { getCategory, effectivePrice, isOnSale, hasPriceRange } from '../../lib/catalog';
+import { liveProduct, liveRelatedProducts } from '../../lib/live-catalog';
 import { formatINR, formatINRRange } from '../../lib/format';
 import { productSchema, breadcrumbSchema, abs } from '../../lib/seo';
 
-export function getStaticPaths() {
-  return getProducts().map((p) => ({ params: { slug: p.slug } }));
-}
+export const prerender = false; // server-rendered so admin price/visibility edits show live
 
+const env = (Astro.locals as any)?.runtime?.env ?? {};
 const { slug } = Astro.params;
-const product = getProduct(slug!);
+const product = await liveProduct(env, slug!);
 if (!product) return Astro.redirect('/404');
 
 const price = effectivePrice(product);
 const onSale = isOnSale(product);
 const range = hasPriceRange(product);
 const soldOut = product.stock_status === 'outofstock';
-const related = getRelatedProducts(product);
+const related = await liveRelatedProducts(env, product);
 const heroImg = product.images?.[0]?.url;
 const ogImage = heroImg || '/og-default.svg';
 const primaryCat = product.primary_category ? getCategory(product.primary_category) : null;

@@ -1,10 +1,14 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import ProductCard from '../../components/ProductCard.astro';
-import { getProducts, getTopCategories, getCategories, getChildCategories, hasMixedKinds } from '../../lib/catalog';
+import { getTopCategories, getCategories, getChildCategories, hasMixedKinds } from '../../lib/catalog';
+import { liveProducts } from '../../lib/live-catalog';
 import { breadcrumbSchema } from '../../lib/seo';
 
-const products = getProducts();
+export const prerender = false; // server-rendered so admin price/visibility edits show live
+
+const env = (Astro.locals as any)?.runtime?.env ?? {};
+const products = await liveProducts(env);
 const mixedKinds = hasMixedKinds(products);
 const topCats = getTopCategories().filter((c) => (c.count ?? 0) > 0 || getChildCategories(c.slug).length);
 const allCats = getCategories();

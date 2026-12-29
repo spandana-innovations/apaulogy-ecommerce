@@ -201,6 +201,15 @@ export async function listProductOverrides(env: Env) {
   const r = await q(env, `SELECT slug,title,price,sale_price,featured,active,meta_title,updated_at FROM product_overrides`);
   return Object.fromEntries((r.rows || []).map((p: any) => [p.slug, p]));
 }
+/** All override fields, keyed by slug — used to merge overrides onto the live
+ *  catalogue. Fail-safe: returns {} if the table/DB isn't available. */
+export async function listProductOverridesFull(env: Env): Promise<Record<string, any>> {
+  if (!env?.DB) return {};
+  try {
+    const r = await q(env, `SELECT slug,title,short_html,description_html,price,sale_price,price_max,meta_title,meta_description,images_json,variations_json,featured,active,weight,ship_flat FROM product_overrides`);
+    return Object.fromEntries((r.rows || []).map((p: any) => [p.slug, p]));
+  } catch { return {}; }
+}
 export async function upsertProduct(env: Env, p: any) {
   if (!env?.DB) return false;
   try {

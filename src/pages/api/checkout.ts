@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { getProduct, variantPrice } from '../../lib/catalog';
+import { loadOverrides, liveProductFromMap } from '../../lib/live-catalog';
 import { createRazorpayOrder } from '../../lib/razorpay';
 import { createPendingOrder, markCouponUsed, type CartLine } from '../../lib/db';
 import { activeDiscounts, getCoupon, computeDiscount, voucherDeduction } from '../../lib/discounts';
@@ -54,8 +55,9 @@ export const POST: APIRoute = async ({ request, locals }) => {
   // client-supplied prices.
   const lines: CartLine[] = [];
   let subtotal = 0;
+  const ovMap = await loadOverrides(env);                 // admin price/visibility overrides
   for (const it of rawItems) {
-    const p = getProduct(it.slug);
+    const p = liveProductFromMap(ovMap, it.slug);          // merged price; null if hidden/missing
     if (!p) return json({ error: `Item not found: ${it.slug}` }, 400);
     if (p.stock_status === 'outofstock') return json({ error: `Sorry, "${p.name}" is sold out and has been removed — please update your cart.` }, 409);
     const qty = Math.max(1, Math.min(99, Math.floor(Number(it.qty) || 1)));

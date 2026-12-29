@@ -3,12 +3,20 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import ProductSlider from '../components/ProductSlider.astro';
 import Icon from '../components/Icon.astro';
 import { getProductsByCategory, getFeaturedProducts, getProduct } from '../lib/catalog';
+import { loadOverrides, applyProductOverride, isActive } from '../lib/live-catalog';
 import { categoryIcon } from '../lib/icons';
 import { organizationSchema, websiteSchema, SITE_DESCRIPTION } from '../lib/seo';
 import { SOCIALS } from '../lib/socials';
 
+export const prerender = false; // server-rendered so admin price/visibility edits show live
+
+const env = (Astro.locals as any)?.runtime?.env ?? {};
+const ov = await loadOverrides(env);
+const merge = (list: any[]) => list.filter((p) => isActive(ov[p.slug])).map((p) => applyProductOverride(p, ov[p.slug]));
+
 const heroBanner = '/uploads/2025/06/Untitled-design-17.webp';
-const preorder = getProduct('pre-order-11-limited-colaba-to-bandra-life-in-mumbai');
+const preorderBase = getProduct('pre-order-11-limited-colaba-to-bandra-life-in-mumbai');
+const preorder = preorderBase && isActive(ov[preorderBase.slug]) ? applyProductOverride(preorderBase, ov[preorderBase.slug]) : null;
 
 const shelves = [
   { slug: 'bangalore-in-the-70s', title: "Bangalore in the 70's" },
@@ -18,10 +26,10 @@ const shelves = [
   { slug: 'mangalore-series', title: 'Mangalore Series' },
   { slug: 'a-goan-holiday', title: 'A Goan Holiday' },
   { slug: 'gods-own-kerala', title: "God's Own Kerala" },
-].map((s) => ({ ...s, icon: categoryIcon(s.slug), products: getProductsByCategory(s.slug).slice(0, 12) }))
+].map((s) => ({ ...s, icon: categoryIcon(s.slug), products: merge(getProductsByCategory(s.slug)).slice(0, 12) }))
  .filter((s) => s.products.length);
 
-const featured = getFeaturedProducts(10);
+const featured = merge(getFeaturedProducts(10));
 
 // #8 — the ways the art comes: choose your medium
 const mediums = [{"icon": "frame", "name": "Mounted Prints", "desc": "Watercolour prints on paper, mounted and ready to frame.", "href": "/category/wall-art/", "ex": [{"slug": "pensioner", "name": "Pensioner", "img": "/uploads/2017/03/Pensioner-WITHWatermark1.webp"}, {"slug": "jackals-wedding", "name": "Jackals Wedding", "img": "/uploads/2017/03/apaulogyJackalsWedding-WITHWatermar.webp"}, {"slug": "plaza-theatre", "name": "Plaza Theatre", "img": "/uploads/2017/03/apaulogyPlaza-WITHWatermark.webp"}]}, {"icon": "tile", "name": "On Tile", "desc": "Favourite scenes transferred onto tile — lean or hang.", "href": "/category/illustrations-on-tile/", "ex": [{"slug": "parade-cafe-framed-tile", "name": "Parade Cafe Framed Tile", "img": "/uploads/2017/08/Koshys-F.webp"}, {"slug": "bangalore-club-framed-tile", "name": "Bangalore Club Framed Tile", "img": "/uploads/2017/08/BangClub-F-1.webp"}, {"slug": "russel-market-framed-tile", "name": "Russel Market Framed Tile", "img": "/uploads/2017/08/Russel-F.webp"}]}, {"icon": "plaque", "name": "Plaques", "desc": "Compact wall plaques of the best-loved corners.", "href": "/category/plaques/", "ex": [{"slug": "bangalore-morphed-series-mounted", "name": "Bangalore Morphed Series Mounted", "img": "/uploads/2017/03/Morphing-ALLRevised.webp"}, {"slug": "channa-sing-wallah-plaque", "name": "Channa Sing Wallah Plaque", "img": "/uploads/2017/03/Channa-Sing-Wallah-new.webp"}, {"slug": "amby-plaques-full-series", "name": "Amby Plaques Full Series", "img": "/uploads/2017/03/Ambyallplaque.webp"}]}, {"icon": "scroll", "name": "Posters", "desc": "Large-format posters of the classics.", "href": "/category/posters/", "ex": [{"slug": "amchi-mumbai", "name": "Amchi Mumbai", "img": "/uploads/2017/03/AmchiMumbaiPoster.webp"}, {"slug": "shineboards-1", "name": "Shineboards 1", "img": "/uploads/2017/03/Shineboard1-Top.webp"}, {"slug": "shineboards-2", "name": "Shineboards 2", "img": "/uploads/2017/03/A5.webp"}]}, {"icon": "book", "name": "Books", "desc": "Coffee-table books to drift through, cover to cover.", "href": "/category/coffee-table-books/", "ex": [{"slug": "bangalore-swinging-in-the-70s", "name": "Bangalore: Swinging in the 70s", "img": "/uploads/2017/03/swingingcov.webp"}, {"slug": "shineboard-arts-for-tamepass", "name": "Shineboard Arts: For Tamepass", "img": "/uploads/2017/03/Tamepass-Bookcover.webp"}, {"slug": "on-a-high-note", "name": "On a High Note", "img": "/uploads/2017/03/Highnote.webp"}]}, {"icon": "bag", "name": "Carriables & Gifts", "desc": "Bags, coasters, paperweights and small delights.", "href": "/category/merchandise/", "ex": [{"slug": "parade-cafe-slingbag", "name": "Parade Cafe Slingbag", "img": "/uploads/2017/03/KoshysFinal3.webp"}, {"slug": "jackals-wedding-slingbag", "name": "Jackals Wedding Slingbag", "img": "/uploads/2017/03/JacklsweddingFinal3.webp"}, {"slug": "good-manners-slingbag", "name": "Good Manners Slingbag", "img": "/uploads/2017/03/GoodmannersFinal3.webp"}]}];

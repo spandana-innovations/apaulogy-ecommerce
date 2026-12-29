@@ -3,9 +3,19 @@ import { defineConfig } from 'astro/config';
 import cloudflare from '@astrojs/cloudflare';
 import sitemap from '@astrojs/sitemap';
 import tailwindcss from '@tailwindcss/vite';
+import { readFileSync } from 'node:fs';
 
 // The public production URL. Override at build time with SITE_URL.
 const SITE = process.env.SITE_URL || 'https://apaulogy.com';
+
+// Product & category pages are now server-rendered (so admin edits apply live),
+// which removes them from the auto-generated sitemap — add them back explicitly
+// from the catalogue data at build time.
+const _catalog = JSON.parse(readFileSync(new URL('./src/data/catalog.json', import.meta.url), 'utf8'));
+const CUSTOM_PAGES = [
+  ...(_catalog.products || []).map((p) => `${SITE}/product/${p.slug}/`),
+  ...(_catalog.categories || []).map((c) => `${SITE}/category/${c.slug}/`),
+];
 
 // https://astro.build/config
 export default defineConfig({
@@ -20,6 +30,7 @@ export default defineConfig({
   }),
   integrations: [
     sitemap({
+      customPages: CUSTOM_PAGES,
       filter: (page) =>
         !page.includes('/checkout') &&
         !page.includes('/cart') &&

@@ -3,16 +3,27 @@ export const prerender = false;
 import AdminLayout from '../../layouts/AdminLayout.astro';
 import catalog from '../../data/catalog.json';
 import { formatINR } from '../../lib/format';
+import { listProductOverridesFull } from '../../lib/admin-data';
 
+const env = (Astro.locals as any)?.runtime?.env ?? {};
+const ov = await listProductOverridesFull(env);   // same overrides the storefront now uses
 const cat = catalog as any;
 const catName: Record<string,string> = Object.fromEntries(cat.categories.map((c:any)=>[c.slug,c.name]));
-const products = cat.products.map((p:any) => ({
-  slug: p.slug, name: p.name, type: p.type,
-  price: p.sale_price ?? p.price, basePrice: p.price, salePrice: p.sale_price ?? null, priceMax: p.price_max,
-  cat: catName[p.primary_category] || p.primary_category || '—',
-  img: p.images?.[0]?.url || '', variants: p.variations?.length || 0,
-  featured: p.featured ? 1 : 0,
-})).sort((a:any,b:any)=>a.name.localeCompare(b.name));
+const products = cat.products.map((p:any) => {
+  const o = ov[p.slug] || {};
+  const price = o.price != null ? o.price : p.price;
+  const salePrice = o.sale_price != null ? o.sale_price : (p.sale_price ?? null);
+  const priceMax = o.price_max != null ? o.price_max : p.price_max;
+  const featured = o.featured != null ? (Number(o.featured) === 1 ? 1 : 0) : (p.featured ? 1 : 0);
+  const hidden = o.active != null && Number(o.active) === 0;
+  return {
+    slug: p.slug, name: o.title || p.name, type: p.type,
+    price: salePrice ?? price, basePrice: price, salePrice, priceMax,
+    cat: catName[p.primary_category] || p.primary_category || '—',
+    img: p.images?.[0]?.url || '', variants: p.variations?.length || 0,
+    featured, hidden,
+  };
+}).sort((a:any,b:any)=>a.name.localeCompare(b.name));
 ---
 <AdminLayout title="Products" active="products">
   <div style="display:flex;gap:.8rem;align-items:center;margin-bottom:1rem;flex-wrap:wrap">
@@ -26,7 +37,7 @@ const products = cat.products.map((p:any) => ({
         {products.map((p:any) => (
           <tr data-name={p.name.toLowerCase()} data-cat={p.cat.toLowerCase()}>
             <td style="width:52px">{p.img ? <img src={p.img} alt="" style="width:40px;height:32px;object-fit:contain;background:#fff;border:1px solid var(--line)" /> : ''}</td>
-            <td><strong style="font-weight:600">{p.name}</strong></td>
+            <td><strong style="font-weight:600">{p.name}</strong>{p.hidden ? <span class="muted" style="font-size:.72rem"> · hidden</span> : ''}{p.featured ? <span class="muted" style="font-size:.72rem"> · featured</span> : ''}</td>
             <td class="muted">{p.cat}</td>
             <td><span class="pill" style="background:#eee;color:#444">{p.type}</span></td>
             <td style="text-align:right">{p.priceMax ? `${formatINR(p.price)} – ${formatINR(p.priceMax)}` : formatINR(p.price)}</td>
@@ -40,7 +51,7 @@ const products = cat.products.map((p:any) => ({
       </tbody>
     </table>
   </div>
-  <p class="muted" style="font-size:.78rem;margin-top:.8rem">Catalogue is read from the site data. Price / stock / feature overrides save to the database once D1 is connected.</p>
+  <p class="muted" style="font-size:.78rem;margin-top:.8rem">Base catalogue comes from the site data; your price, sale, visibility and content edits are saved as overrides and applied live to this list, the storefront and checkout.</p>
   <script>
     const q = document.getElementById('q');
     const rows = Array.from(document.querySelectorAll('#tbl tbody tr'));

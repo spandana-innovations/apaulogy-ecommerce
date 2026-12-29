@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { phonepeConfig, phonepeToken } from '../../lib/payments';
 import { createPendingOrder, redeemCoupon } from '../../lib/db';
 import { getProduct, variantPrice } from '../../lib/catalog';
+import { loadOverrides, liveProductFromMap } from '../../lib/live-catalog';
 import { activeDiscounts, getCoupon, computeDiscount, voucherDeduction } from '../../lib/discounts';
 import { cartWeight, getRates, shippingFor } from '../../lib/shipping';
 import { notify } from '../../lib/notify';
@@ -22,8 +23,9 @@ export const POST: APIRoute = async ({ request, locals }) => {
   // client-supplied amount/shipping (mirrors /api/checkout).
   let subtotal = 0;
   const lines: any[] = [];
+  const ovMap = await loadOverrides(env);                 // admin price/visibility overrides
   for (const it of rawItems) {
-    const p = getProduct(it.slug);
+    const p = liveProductFromMap(ovMap, it.slug);          // merged price; null if hidden/missing
     if (!p) return json({ error: `Item not found: ${it.slug}` }, 400);
     if (p.stock_status === 'outofstock') return json({ error: `Sorry, "${p.name}" is sold out and has been removed — please update your cart.` }, 409);
     const qty = Math.max(1, Math.min(99, Math.floor(Number(it.quantity ?? it.qty) || 1)));
