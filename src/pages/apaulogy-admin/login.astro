@@ -22,6 +22,11 @@ if (await verifySession(readCookie(Astro.request, ADMIN_COOKIE), env)) return As
     label{display:block;font-size:.7rem;text-transform:uppercase;letter-spacing:.09em;color:#6b655c;margin:.9rem 0 .35rem}
     input[type=text],input[type=password]{width:100%;padding:.7rem .85rem;border:1px solid #cfccc4;border-radius:4px;font:inherit}
     input:focus{outline:none;border-color:#111;box-shadow:0 0 0 1px #111}
+    .pw-wrap{position:relative}
+    .pw-wrap input{padding-right:2.6rem}
+    .pw-eye{position:absolute;right:.5rem;top:50%;transform:translateY(-50%);width:1.8rem;height:1.8rem;display:grid;place-items:center;background:none;border:0;padding:0;cursor:pointer;color:#8a847b}
+    .pw-eye:hover{color:#111}
+    .pw-eye svg{width:1.15rem;height:1.15rem;display:block}
     button.submit{width:100%;margin-top:1.5rem;padding:.75rem;background:#111;color:#fff;border:0;border-radius:4px;font-size:.92rem;cursor:pointer;transition:background .15s}
     button.submit:hover:not(:disabled){background:#000}
     button.submit:disabled{background:#c9c5bc;cursor:not-allowed}
@@ -66,6 +71,16 @@ if (await verifySession(readCookie(Astro.request, ADMIN_COOKIE), env)) return As
   </form>
 
   <script>
+    // ---- show / hide password ----
+    (function(){
+      const pw=document.getElementById('p'), eye=document.getElementById('pw-eye');
+      if(!pw||!eye) return;
+      const open='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+      const off='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+      eye.innerHTML=open;
+      eye.addEventListener('click',()=>{ const show=pw.type==='password'; pw.type=show?'text':'password'; eye.innerHTML=show?off:open; eye.setAttribute('aria-label',show?'Hide password':'Show password'); pw.focus(); });
+    })();
+
     // ---- slide to verify ----
     const slide=document.getElementById('slide'), handle=document.getElementById('handle'), fill=document.getElementById('fill');
     const verified=document.getElementById('verified'), go=document.getElementById('go');
