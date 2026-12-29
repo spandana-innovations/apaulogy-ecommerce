@@ -39,17 +39,6 @@ if (await verifySession(readCookie(Astro.request, ADMIN_COOKIE), env)) return As
     .slide.done .track-label{opacity:0}
     .slide .ok{position:absolute;inset:0;display:grid;place-items:center;font-size:.82rem;color:#1f6b2e;opacity:0;transition:opacity .2s}
     .slide.done .ok{opacity:1}
-
-    /* image captcha */
-    .cap{margin-top:1.2rem}
-    .cap-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:.5rem}
-    .cap-q{font-size:.78rem;color:#6b655c}.cap-q b{color:#14120f}
-    .cap-refresh{background:none;border:0;color:#8a847b;font-size:.72rem;cursor:pointer;text-decoration:underline}
-    .cap-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-    .cap-tile{position:relative;aspect-ratio:1;border:2px solid #e6e3dc;border-radius:6px;overflow:hidden;cursor:pointer;background:#f1eee7;padding:0}
-    .cap-tile img{width:100%;height:100%;object-fit:cover;display:block}
-    .cap-tile.sel{border-color:#111;box-shadow:0 0 0 2px #111}
-    .cap-load{font-size:.76rem;color:#8a847b;text-align:center;padding:.6rem 0}
   </style>
 </head>
 <body>
@@ -71,13 +60,6 @@ if (await verifySession(readCookie(Astro.request, ADMIN_COOKIE), env)) return As
     </div>
     <input type="hidden" name="verified" id="verified" value="0" />
 
-    <div class="cap" id="cap">
-      <div class="cap-head"><span class="cap-q" id="cap-q">Loading check…</span><button type="button" class="cap-refresh" id="cap-refresh">↻ new</button></div>
-      <div class="cap-grid" id="cap-grid"><div class="cap-load">Loading image check…</div></div>
-    </div>
-    <input type="hidden" id="cap-chosen" value="" /><input type="hidden" id="cap-nonce" value="" />
-    <input type="hidden" id="cap-exp" value="" /><input type="hidden" id="cap-sig" value="" />
-
     <button type="submit" class="submit" id="go" disabled>Sign in</button>
     <p class="err" id="err"></p>
     <p class="foot"><a href="#" id="forgot">Forgot your password?</a></p>
@@ -98,43 +80,21 @@ if (await verifySession(readCookie(Astro.request, ADMIN_COOKIE), env)) return As
     handle.addEventListener('touchstart',down,{passive:false}); window.addEventListener('touchmove',mv,{passive:false}); window.addEventListener('touchend',up);
     slide.addEventListener('keydown',(e)=>{ if(done)return; if(e.key==='ArrowRight'||e.key==='Enter'||e.key===' '){ finish(true); e.preventDefault(); } });
 
-    // ---- image captcha ----
-    const capGrid=document.getElementById('cap-grid'), capQ=document.getElementById('cap-q');
-    const capChosen=document.getElementById('cap-chosen'), capNonce=document.getElementById('cap-nonce'), capExp=document.getElementById('cap-exp'), capSig=document.getElementById('cap-sig');
-    async function loadCaptcha(){
-      capChosen.value=''; capQ.textContent='Loading check…'; capGrid.innerHTML='<div class="cap-load">Loading image check…</div>';
-      try{
-        const r=await fetch('/api/captcha',{headers:{'accept':'application/json'}}); const d=await r.json();
-        if(!d.ok){ capQ.textContent='Check unavailable — try ↻'; capGrid.innerHTML=''; return; }
-        capNonce.value=d.nonce; capExp.value=d.exp; capSig.value=d.sig;
-        capQ.innerHTML='Tap the <b>'+d.prompt.replace(/[<>&]/g,'')+'</b>';
-        capGrid.innerHTML='';
-        d.tiles.forEach((t)=>{ const b=document.createElement('button'); b.type='button'; b.className='cap-tile'; b.dataset.i=t.i;
-          const im=document.createElement('img'); im.src=t.img; im.alt=''; b.appendChild(im);
-          b.addEventListener('click',()=>{ capGrid.querySelectorAll('.cap-tile').forEach(x=>x.classList.remove('sel')); b.classList.add('sel'); capChosen.value=t.i; });
-          capGrid.appendChild(b); });
-      }catch{ capQ.textContent='Check unavailable — try ↻'; capGrid.innerHTML=''; }
-    }
-    document.getElementById('cap-refresh').addEventListener('click',loadCaptcha);
-    loadCaptcha();
-
     // ---- submit ----
     const f=document.getElementById('f');
     f.addEventListener('submit', async (e)=>{
       e.preventDefault();
       const err=document.getElementById('err'); err.textContent='';
       if(verified.value!=='1'){ err.textContent='Please slide to verify first.'; return; }
-      if(capChosen.value===''){ err.textContent='Please tap the correct image.'; return; }
       go.disabled=true; go.textContent='Signing in…';
-      const body={ user:(document.getElementById('u')).value.trim(), pass:(document.getElementById('p')).value, verified:'1',
-        cap_chosen:Number(capChosen.value), cap_nonce:capNonce.value, cap_exp:Number(capExp.value), cap_sig:capSig.value };
+      const body={ user:(document.getElementById('u')).value.trim(), pass:(document.getElementById('p')).value, verified:'1' };
       try{
         const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
         const d=await r.json().catch(()=>({}));
         if(r.ok && d.ok){ location.href = d.redirect || '/apaulogy-admin/'; return; }
         err.textContent = d.error || 'Incorrect username or password.';
       }catch{ err.textContent='Network error. Please try again.'; }
-      go.disabled=false; go.textContent='Sign in'; loadCaptcha();
+      go.disabled=false; go.textContent='Sign in';
     });
     document.getElementById('forgot').addEventListener('click',(e)=>{ e.preventDefault();
       document.getElementById('err').textContent='Password help: contact your administrator to reset it.'; });

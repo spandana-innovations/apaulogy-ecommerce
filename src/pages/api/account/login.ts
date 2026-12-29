@@ -1,7 +1,6 @@
 import type { APIRoute } from 'astro';
 import { ensureCustomerAuth, getCustomer, verifyPassword, createCustomerSession, sessionCookie, customerAuthReady } from '../../../lib/customer-auth';
 import { tooMany } from '../../../lib/ratelimit';
-import { verifyCaptcha } from '../../../lib/captcha';
 export const prerender = false;
 const j = (o: any, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json' } });
 
@@ -18,11 +17,8 @@ export const POST: APIRoute = async ({ request, locals }) => {
   const password = String(b.password || '');
   if (!email || !password) return j({ ok: false, error: 'Please enter your email and password.' }, 400);
 
-  // Human checks: slider + image captcha.
+  // Human check: slide-to-verify.
   if (b.verified !== '1') return j({ ok: false, error: 'Please complete the slider to verify.' }, 400);
-  if (!(await verifyCaptcha(env, Number(b.cap_chosen), String(b.cap_nonce || ''), Number(b.cap_exp), String(b.cap_sig || '')))) {
-    return j({ ok: false, error: 'Please tap the correct image to verify.' }, 400);
-  }
 
   if (!env.DB || !customerAuthReady(env)) return j({ ok: false, error: 'Accounts are temporarily unavailable.' }, 503);
   const emailLc = email.toLowerCase();

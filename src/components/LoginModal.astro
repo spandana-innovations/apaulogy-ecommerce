@@ -62,10 +62,6 @@
           <span class="lm-slide-ok">✓ Verified</span>
           <span class="lm-slide-handle" id="lm-slide-handle">›</span>
         </div>
-        <div class="lm-cap">
-          <div class="lm-cap-head"><span class="lm-cap-q" id="lm-cap-q">Loading check…</span><button type="button" class="lm-cap-refresh" id="lm-cap-refresh">↻ new</button></div>
-          <div class="lm-cap-grid" id="lm-cap-grid"><div class="lm-cap-load">Loading image check…</div></div>
-        </div>
       </div>
 
       <p class="lm-err" id="lm-err" hidden></p>
@@ -118,7 +114,7 @@
   .lm-reqs li.ok{ color:var(--color-ink); }
   .lm-reqs li.ok::before{ content:"✓"; color:#1f7a43; }
 
-  /* verify: slide + image captcha */
+  /* verify: slide-to-verify */
   .lm-verify{ margin-top:1.1rem; }
   .lm-slide{ position:relative; height:44px; background:#f1eee7; border:1px solid var(--color-line-strong); border-radius:22px; overflow:hidden; user-select:none; touch-action:none; }
   .lm-slide-label{ position:absolute; inset:0; display:grid; place-items:center; font-family:var(--font-sans); font-size:.78rem; color:var(--color-muted); pointer-events:none; transition:opacity .2s; }
@@ -129,15 +125,6 @@
   .lm-slide.done .lm-slide-label{ opacity:0; }
   .lm-slide-ok{ position:absolute; inset:0; display:grid; place-items:center; font-family:var(--font-sans); font-size:.78rem; color:#1f6b2e; opacity:0; transition:opacity .2s; }
   .lm-slide.done .lm-slide-ok{ opacity:1; }
-  .lm-cap{ margin-top:.9rem; }
-  .lm-cap-head{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:.45rem; }
-  .lm-cap-q{ font-family:var(--font-sans); font-size:.76rem; color:var(--color-muted); } .lm-cap-q b{ color:var(--color-ink); }
-  .lm-cap-refresh{ background:none; border:0; color:var(--color-muted); font-size:.7rem; cursor:pointer; text-decoration:underline; }
-  .lm-cap-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:5px; }
-  .lm-cap-load{ grid-column:1/-1; font-family:var(--font-sans); font-size:.74rem; color:var(--color-muted); text-align:center; padding:.5rem 0; }
-  .lm-cap-tile{ position:relative; aspect-ratio:1; border:2px solid var(--color-line); border-radius:6px; overflow:hidden; cursor:pointer; background:#f1eee7; padding:0; }
-  .lm-cap-tile img{ width:100%; height:100%; object-fit:cover; display:block; }
-  .lm-cap-tile.sel{ border-color:#111; box-shadow:0 0 0 2px #111; }
 
 </style>
 
@@ -170,24 +157,7 @@
     sHandle.addEventListener('touchstart',sDown,{passive:false}); window.addEventListener('touchmove',sMv,{passive:false}); window.addEventListener('touchend',sUp);
     slide.addEventListener('keydown',(e)=>{ if(!sDone&&(e.key==='ArrowRight'||e.key==='Enter'||e.key===' ')){ sFinish(true); e.preventDefault(); } });
 
-    /* ---- image captcha ---- */
-    const capGrid=document.getElementById('lm-cap-grid'), capQ=document.getElementById('lm-cap-q');
-    let capChosen='', capNonce='', capExp='', capSig='';
-    async function loadCaptcha(){
-      capChosen=''; capQ.textContent='Loading check…'; capGrid.innerHTML='<div class="lm-cap-load">Loading image check…</div>';
-      try{
-        const r=await fetch('/api/captcha',{headers:{'accept':'application/json'}}); const d=await r.json();
-        if(!d.ok){ capQ.textContent='Check unavailable — tap ↻'; capGrid.innerHTML=''; return; }
-        capNonce=d.nonce; capExp=d.exp; capSig=d.sig;
-        capQ.innerHTML='Tap the <b>'+String(d.prompt).replace(/[<>&]/g,'')+'</b>';
-        capGrid.innerHTML='';
-        d.tiles.forEach((t)=>{ const b=document.createElement('button'); b.type='button'; b.className='lm-cap-tile'; const im=document.createElement('img'); im.src=t.img; im.alt=''; b.appendChild(im);
-          b.addEventListener('click',()=>{ capGrid.querySelectorAll('.lm-cap-tile').forEach(x=>x.classList.remove('sel')); b.classList.add('sel'); capChosen=String(t.i); });
-          capGrid.appendChild(b); });
-      }catch{ capQ.textContent='Check unavailable — tap ↻'; capGrid.innerHTML=''; }
-    }
-    document.getElementById('lm-cap-refresh').addEventListener('click',loadCaptcha);
-    function resetVerify(){ verify.hidden=false; sReset(); loadCaptcha(); }
+    function resetVerify(){ verify.hidden=false; sReset(); }
     function hideVerify(){ verify.hidden=true; }
 
     function show(step){ Object.values(steps).forEach(s=>s.hidden=true); steps[step].hidden=false; err.hidden=true; if(step==='email') hideVerify(); else resetVerify(); }
@@ -202,7 +172,7 @@
     root.querySelectorAll('.lm-eye').forEach(btn=>{ btn.innerHTML=eyeIcon(false); btn.addEventListener('click',()=>{ const inp=document.getElementById(btn.dataset.eye); const show=inp.type==='password'; inp.type=show?'text':'password'; btn.innerHTML=eyeIcon(show); inp.focus(); }); });
 
     function validEmail(v){ return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v); }
-    function checkVerify(){ if(!sDone){ err.textContent='Please slide to verify first.'; err.hidden=false; return false; } if(capChosen===''){ err.textContent='Please tap the correct image.'; err.hidden=false; return false; } return true; }
+    function checkVerify(){ if(!sDone){ err.textContent='Please slide to verify first.'; err.hidden=false; return false; } return true; }
 
     document.getElementById('lm-next').addEventListener('click',()=>{
       const v=emailI.value.trim();
@@ -221,10 +191,10 @@
       err.hidden=true;
       if(!checkVerify()) return;
       try{
-        const r=await fetch('/api/account/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ email, password:pass, verified:'1', cap_chosen:Number(capChosen), cap_nonce:capNonce, cap_exp:Number(capExp), cap_sig:capSig })});
+        const r=await fetch('/api/account/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ email, password:pass, verified:'1' })});
         const d=await r.json().catch(()=>({}));
         if(r.ok && d.ok){ location.href = '/account/'; return; }
-        err.textContent = d.error || 'Incorrect email or password.'; err.hidden=false; loadCaptcha(); sReset();
+        err.textContent = d.error || 'Incorrect email or password.'; err.hidden=false; sReset();
       }catch{ err.textContent='Network error. Please try again.'; err.hidden=false; }
     }
     document.getElementById('lm-form').addEventListener('submit',(e)=>{ e.preventDefault(); if(!steps.password.hidden){ submit(emailI.value.trim(), document.getElementById('lm-pass').value); } });
@@ -248,10 +218,10 @@
       if(!checkVerify()) return;
       err.hidden=true;
       try{
-        const r=await fetch('/api/account/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ name, email:emailI.value.trim(), password:v, verified:'1', cap_chosen:Number(capChosen), cap_nonce:capNonce, cap_exp:Number(capExp), cap_sig:capSig })});
+        const r=await fetch('/api/account/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ name, email:emailI.value.trim(), password:v, verified:'1' })});
         const d=await r.json().catch(()=>({}));
         if(r.ok && d.ok){ location.href='/account/'; return; }
-        err.textContent = d.error || 'Could not create the account.'; err.hidden=false; loadCaptcha(); sReset();
+        err.textContent = d.error || 'Could not create the account.'; err.hidden=false; sReset();
       }catch{ err.textContent='Network error. Please try again.'; err.hidden=false; }
     });
   }

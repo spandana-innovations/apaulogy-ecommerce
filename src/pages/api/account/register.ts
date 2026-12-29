@@ -1,7 +1,6 @@
 import type { APIRoute } from 'astro';
 import { ensureCustomerAuth, getCustomer, hashPassword, createCustomerSession, sessionCookie, customerAuthReady } from '../../../lib/customer-auth';
 import { tooMany } from '../../../lib/ratelimit';
-import { verifyCaptcha } from '../../../lib/captcha';
 export const prerender = false;
 const j = (o: any, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json' } });
 
@@ -19,11 +18,8 @@ export const POST: APIRoute = async ({ request, locals }) => {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return j({ ok: false, error: 'Please enter a valid email.' }, 400);
   if (password.length < 8) return j({ ok: false, error: 'Password must be at least 8 characters.' }, 400);
 
-  // Human checks: slider + image captcha.
+  // Human check: slide-to-verify.
   if (b.verified !== '1') return j({ ok: false, error: 'Please complete the slider to verify.' }, 400);
-  if (!(await verifyCaptcha(env, Number(b.cap_chosen), String(b.cap_nonce || ''), Number(b.cap_exp), String(b.cap_sig || '')))) {
-    return j({ ok: false, error: 'Please tap the correct image to verify.' }, 400);
-  }
 
   await ensureCustomerAuth(env.DB);
   const existing = await getCustomer(env.DB, email);

@@ -1,7 +1,6 @@
 import type { APIRoute } from 'astro';
 import { checkCredentials, createSession, sessionCookie, roleHintCookie, authConfigured } from '../../../lib/admin-auth';
 import { tooMany } from '../../../lib/ratelimit';
-import { verifyCaptcha } from '../../../lib/captcha';
 export const prerender = false;
 
 export const POST: APIRoute = async ({ request, locals }) => {
@@ -19,13 +18,9 @@ export const POST: APIRoute = async ({ request, locals }) => {
   let body: any = {};
   try { body = await request.json(); } catch {}
 
-  // Human check 1: slide-to-verify.
+  // Human check: slide-to-verify.
   if (body.verified !== '1') {
     return new Response(JSON.stringify({ ok: false, error: 'Please complete the slider to verify.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
-  }
-  // Human check 2: image captcha (HMAC-verified; the answer was never in the DOM).
-  if (!(await verifyCaptcha(env, Number(body.cap_chosen), String(body.cap_nonce || ''), Number(body.cap_exp), String(body.cap_sig || '')))) {
-    return new Response(JSON.stringify({ ok: false, error: 'Please tap the correct image to verify.' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
   }
 
   const user = (body.user || '').trim();
