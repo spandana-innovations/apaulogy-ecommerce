@@ -19,6 +19,7 @@ import Icon from '../components/Icon.astro';
       <form id="form-signin" class="space-y-5">
         <label class="block"><span class="field-label">Email</span><input name="email" type="email" required class="input" autocomplete="email" /></label>
         <label class="block"><span class="field-label">Password</span><input name="password" type="password" required class="input" autocomplete="current-password" /></label>
+        <div class="acc-slide" data-slide><span class="acc-slide-fill"></span><span class="acc-slide-label">Slide to verify →</span><span class="acc-slide-ok">✓ Verified</span><span class="acc-slide-handle" data-slide-handle>›</span></div>
         <button class="btn btn-primary w-full gap-2" type="submit"><Icon name="user" size={16} /> Sign in</button>
         <p class="text-center text-sm"><a href="/account/reset/" class="link-underline text-[var(--color-muted)]">Forgot password?</a></p>
         <p class="acc-msg" data-msg hidden></p>
@@ -28,6 +29,7 @@ import Icon from '../components/Icon.astro';
         <label class="block"><span class="field-label">Name</span><input name="name" required class="input" autocomplete="name" /></label>
         <label class="block"><span class="field-label">Email</span><input name="email" type="email" required class="input" autocomplete="email" /></label>
         <label class="block"><span class="field-label">Password</span><input name="password" type="password" required minlength="8" class="input" autocomplete="new-password" /><small class="text-xs text-[var(--color-muted)]">At least 8 characters.</small></label>
+        <div class="acc-slide" data-slide><span class="acc-slide-fill"></span><span class="acc-slide-label">Slide to verify →</span><span class="acc-slide-ok">✓ Verified</span><span class="acc-slide-handle" data-slide-handle>›</span></div>
         <button class="btn btn-primary w-full gap-2" type="submit"><Icon name="user" size={16} /> Create account</button>
         <p class="acc-msg" data-msg hidden></p>
       </form>
@@ -104,6 +106,16 @@ import Icon from '../components/Icon.astro';
     .acc-row:last-child{ border-bottom:0 !important; }
     .acc-row dt{ flex:0 0 5.5rem; font-size:.68rem; text-transform:uppercase; letter-spacing:.1em; color:var(--color-muted); padding-top:.15rem; }
     .acc-row dd{ flex:1; line-height:1.5; }
+    /* slide-to-verify */
+    .acc-slide{ position:relative; height:46px; background:#f1eee7; border:1px solid var(--color-line-strong); border-radius:23px; overflow:hidden; user-select:none; touch-action:none; }
+    .acc-slide-label{ position:absolute; inset:0; display:grid; place-items:center; font-family:var(--font-sans); font-size:.78rem; color:var(--color-muted); pointer-events:none; transition:opacity .2s; }
+    .acc-slide-fill{ position:absolute; left:0; top:0; bottom:0; width:44px; background:#111; opacity:.08; border-radius:23px; }
+    .acc-slide-handle{ position:absolute; left:2px; top:2px; width:42px; height:40px; background:#111; color:#fff; border-radius:20px; display:grid; place-items:center; cursor:grab; }
+    .acc-slide.done{ background:#e2efe3; border-color:#bcd9be; }
+    .acc-slide.done .acc-slide-handle{ background:#1f6b2e; cursor:default; }
+    .acc-slide.done .acc-slide-label{ opacity:0; }
+    .acc-slide-ok{ position:absolute; inset:0; display:grid; place-items:center; font-family:var(--font-sans); font-size:.78rem; color:#1f6b2e; opacity:0; transition:opacity .2s; }
+    .acc-slide.done .acc-slide-ok{ opacity:1; }
   </style>
 
   <script>
@@ -213,18 +225,50 @@ import Icon from '../components/Icon.astro';
       tS.addEventListener('click',()=>{ tS.classList.add('is-on'); tR.classList.remove('is-on'); fS.classList.remove('hidden'); fR.classList.add('hidden'); });
       tR.addEventListener('click',()=>{ tR.classList.add('is-on'); tS.classList.remove('is-on'); fR.classList.remove('hidden'); fS.classList.add('hidden'); });
 
-      async function submit(form:HTMLFormElement, url:string){
+      // slide-to-verify, wired per form
+      function wireSlide(form:HTMLElement){
+        const slide=form.querySelector('[data-slide]') as HTMLElement|null;
+        if(!slide) return { isDone:()=>true, reset:()=>{} };
+        const handle=slide.querySelector('[data-slide-handle]') as HTMLElement;
+        const fill=slide.querySelector('.acc-slide-fill') as HTMLElement;
+        let drag=false, done=false, startX=0, x=0;
+        const maxX=()=> slide.clientWidth - handle.clientWidth - 4;
+        const mv=(px:number)=>{ x=Math.max(0,Math.min(maxX(),px)); handle.style.left=(2+x)+'px'; fill.style.width=(44+x)+'px'; };
+        const finish=(ok:boolean)=>{ if(ok){ done=true; mv(maxX()); slide.classList.add('done'); handle.textContent='✓'; } else mv(0); };
+        const down=(e:any)=>{ if(done)return; drag=true; startX=(e.touches?e.touches[0].clientX:e.clientX)-x; };
+        const move=(e:any)=>{ if(!drag||done)return; const cx=(e.touches?e.touches[0].clientX:e.clientX); mv(cx-startX); if(e.cancelable)e.preventDefault(); };
+        const up=()=>{ if(!drag||done)return; drag=false; finish(x>=maxX()-4); };
+        handle.addEventListener('mousedown',down); window.addEventListener('mousemove',move); window.addEventListener('mouseup',up);
+        handle.addEventListener('touchstart',down,{passive:false}); window.addEventListener('touchmove',move,{passive:false}); window.addEventListener('touchend',up);
+        slide.tabIndex=0;
+        slide.addEventListener('keydown',(e:any)=>{ if(!done&&(e.key==='ArrowRight'||e.key==='Enter'||e.key===' ')){ finish(true); e.preventDefault(); } });
+        return { isDone:()=>done, reset:()=>{ done=false; slide.classList.remove('done'); handle.textContent='›'; mv(0); } };
+      }
+      const slideS=wireSlide(fS), slideR=wireSlide(fR);
+
+      async function submit(form:HTMLFormElement, url:string, slider:any){
+        if(slider && !slider.isDone()){ showMsg(form,'Please slide to verify first.'); return; }
         const btn=form.querySelector('button[type=submit]') as HTMLButtonElement; btn.disabled=true;
-        const body=Object.fromEntries(new FormData(form).entries());
+        const body:any=Object.fromEntries(new FormData(form).entries()); body.verified='1';
         try{
           const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
           const d=await r.json();
-          if(d.ok){ if(d.redirect){ location.href=d.redirect; return; } await loadMe(); } else { showMsg(form, d.error || 'Something went wrong.'); }
+          if(d.ok){ if(d.redirect){ location.href=d.redirect; return; } await loadMe(); return; }
+          // Sign-in only: let the owner sign in with ADMIN credentials from here too.
+          // (The admin endpoint stays the only thing that validates admin creds.)
+          if(url==='/api/account/login' && r.status===401){
+            try{
+              const ar=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ user:body.email, pass:body.password, verified:'1' })});
+              const ad=await ar.json().catch(()=>({}));
+              if(ar.ok && ad.ok){ location.href= ad.redirect || '/apaulogy-admin/'; return; }
+            }catch{}
+          }
+          showMsg(form, d.error || 'Something went wrong.'); if(slider) slider.reset();
         }catch{ showMsg(form,'Could not reach the server. Please try again.'); }
         btn.disabled=false;
       }
-      (fS as HTMLFormElement).addEventListener('submit',(e)=>{ e.preventDefault(); submit(fS as HTMLFormElement,'/api/account/login'); });
-      (fR as HTMLFormElement).addEventListener('submit',(e)=>{ e.preventDefault(); submit(fR as HTMLFormElement,'/api/account/register'); });
+      (fS as HTMLFormElement).addEventListener('submit',(e)=>{ e.preventDefault(); submit(fS as HTMLFormElement,'/api/account/login',slideS); });
+      (fR as HTMLFormElement).addEventListener('submit',(e)=>{ e.preventDefault(); submit(fR as HTMLFormElement,'/api/account/register',slideR); });
 
       $('edit-profile').addEventListener('click',()=>showForm(true));
       $('cancel-profile').addEventListener('click',()=>{ loadMe(); });
